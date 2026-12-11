@@ -25,3 +25,10 @@ export function buildIceServers(): RTCIceServer[] {
 
   return iceServers;
 }
+
+export function createPeerConnectionConfig(): RTCConfiguration {
+  return {
+    iceServers: buildIceServers(),
+    iceCandidatePoolSize: 4,
+  };
+}

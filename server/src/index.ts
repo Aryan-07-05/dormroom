@@ -126,7 +126,11 @@ function emitToUser(userId: string, event: string, payload: unknown) {
 function relayWebRtcSignal(
   socket: Socket,
   senderUserId: string,
-  event: "webrtc_offer" | "webrtc_answer" | "webrtc_ice_candidate",
+  event:
+    | "webrtc_offer"
+    | "webrtc_answer"
+    | "webrtc_ice_candidate"
+    | "webrtc_ice_restart",
   payload: {
     roomId?: string;
     friendshipId?: string;
@@ -318,6 +322,14 @@ io.on("connection", async (socket) => {
     }
   );
 
+  socket.on(
+    "webrtc_ice_restart",
+    (payload: { roomId?: string; friendshipId?: string }) => {
+      if (!payload?.roomId && !payload?.friendshipId) return;
+      relayWebRtcSignal(socket, profile.id, "webrtc_ice_restart", payload);
+    }
+  );
+
   // Blind-Vibe mutual video unlock signaling
   socket.on("request_video_unlock", (payload: { roomId?: string }) => {
     if (!payload?.roomId) return;
@@ -328,12 +340,15 @@ io.on("connection", async (socket) => {
     );
     if (!result) return;
 
-    io.to(result.partnerSocketId).emit("partner_wants_video", {
+    emitToUser(result.partnerUserId, "partner_wants_video", {
       roomId: payload.roomId,
     });
 
     if (result.mutual) {
-      io.to(payload.roomId).emit("video_unlocked", {
+      emitToUser(result.userAId, "video_unlocked", {
+        roomId: payload.roomId,
+      });
+      emitToUser(result.userBId, "video_unlocked", {
         roomId: payload.roomId,
       });
     }

@@ -284,12 +284,27 @@ export class MatchmakingManager {
     roomId: string,
     senderSocketId: string,
     senderUserId: string
-  ): { partnerSocketId: string; mutual: boolean } | null {
+  ): {
+    partnerSocketId: string;
+    partnerUserId: string;
+    userAId: string;
+    userBId: string;
+    mutual: boolean;
+  } | null {
     const room = this.activeRooms.get(roomId);
     if (!room) return null;
 
-    const partnerSocketId = this.getPartnerSocketId(roomId, senderSocketId);
-    if (!partnerSocketId) return null;
+    const isParticipant =
+      room.socketAId === senderSocketId ||
+      room.socketBId === senderSocketId ||
+      room.userAId === senderUserId ||
+      room.userBId === senderUserId;
+    if (!isParticipant) return null;
+
+    const partnerUserId =
+      room.userAId === senderUserId ? room.userBId : room.userAId;
+    const partnerSocketId =
+      room.userAId === senderUserId ? room.socketBId : room.socketAId;
 
     room.videoUnlockRequestedBy.add(senderUserId);
     if (room.videoUnlockRequestedBy.size >= 2) {
@@ -298,6 +313,9 @@ export class MatchmakingManager {
 
     return {
       partnerSocketId,
+      partnerUserId,
+      userAId: room.userAId,
+      userBId: room.userBId,
       mutual: room.videoUnlocked,
     };
   }

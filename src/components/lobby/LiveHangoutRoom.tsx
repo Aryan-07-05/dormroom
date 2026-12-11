@@ -444,7 +444,11 @@ export function LiveHangoutRoom({
             />
             <span className="text-xs font-semibold text-slate-200">
               {isVideoUnlocked
-                ? "Video Revealed — P2P Live"
+                ? callState === "failed"
+                  ? "Video Revealed — P2P Connection Failed"
+                  : callState === "connecting"
+                  ? "Video Revealed — Reconnecting P2P..."
+                  : "Video Revealed — P2P Live"
                 : callState === "connected"
                 ? "Blind-Vibe Audio Connected"
                 : callState === "connecting"
@@ -546,7 +550,7 @@ export function LiveHangoutRoom({
               <button
                 type="button"
                 onClick={toggleCamera}
-                disabled={!hasCameraTrack || Boolean(partnerLeftReason)}
+                disabled={Boolean(partnerLeftReason)}
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                   isCameraOff || !hasCameraTrack
                     ? "border-amber-500/40 bg-amber-500/10 text-amber-300"

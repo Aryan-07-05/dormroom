@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
-import { buildIceServers } from "@/lib/webrtc-ice";
+import { createPeerConnectionConfig } from "@/lib/webrtc-ice";
 
 export type CallConnectionState =
   | "initializing"
@@ -19,6 +19,7 @@ interface UseBlindVibeCallOptions {
 }
 
 const BLIND_VIBE_DURATION_SECONDS = 60;
+const MAX_ICE_RESTARTS = 2;
 
 function getNormalizedAudioLevel(analyser: AnalyserNode): number {
   const data = new Uint8Array(analyser.frequencyBinCount);
@@ -44,12 +45,24 @@ export function useBlindVibeCall({
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const pendingOfferRef = useRef<RTCSessionDescriptionInit | null>(null);
+  const makingOfferRef = useRef(false);
+  const ignoreOfferRef = useRef(false);
+  const isSettingRemoteAnswerPendingRef = useRef(false);
+  const iceRestartCountRef = useRef(0);
+  const lastIceRestartAtRef = useRef(0);
+  const mediaReadyRef = useRef(false);
   const audioContextRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const [localStreamState, setLocalStreamState] = useState<MediaStream | null>(
+    null
+  );
+  const [remoteStreamState, setRemoteStreamState] =
+    useState<MediaStream | null>(null);
 
   const [callState, setCallState] =
     useState<CallConnectionState>("initializing");
@@ -58,7 +71,6 @@ export function useBlindVibeCall({
   const [isMicMuted, setIsMicMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [hasCameraTrack, setHasCameraTrack] = useState(false);
-  const [hasRemoteStream, setHasRemoteStream] = useState(false);
 
   const [secondsRemaining, setSecondsRemaining] = useState(
     BLIND_VIBE_DURATION_SECONDS
@@ -70,30 +82,38 @@ export function useBlindVibeCall({
   const [localAudioLevel, setLocalAudioLevel] = useState(0);
   const [remoteAudioLevel, setRemoteAudioLevel] = useState(0);
 
-  const attachStreamsToElements = useCallback(() => {
-    if (localVideoRef.current && localStreamRef.current) {
-      if (localVideoRef.current.srcObject !== localStreamRef.current) {
-        localVideoRef.current.srcObject = localStreamRef.current;
-      }
-    }
-
-    if (remoteVideoRef.current && remoteStreamRef.current) {
-      if (remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
-        remoteVideoRef.current.srcObject = remoteStreamRef.current;
-      }
-    }
-
-    if (remoteAudioRef.current && remoteStreamRef.current) {
-      if (remoteAudioRef.current.srcObject !== remoteStreamRef.current) {
-        remoteAudioRef.current.srcObject = remoteStreamRef.current;
-      }
-    }
-  }, []);
-
-  // Re-attach streams whenever video elements mount on unlock
+  // Bind srcObject reliably whenever streams or video-revealed/camera DOM mount states change
   useEffect(() => {
-    attachStreamsToElements();
-  }, [isVideoUnlocked, hasRemoteStream, attachStreamsToElements]);
+    const localVideoEl = localVideoRef.current;
+    if (localVideoEl && localStreamState) {
+      if (localVideoEl.srcObject !== localStreamState) {
+        localVideoEl.srcObject = localStreamState;
+      }
+      void localVideoEl.play().catch(() => undefined);
+    }
+
+    const remoteVideoEl = remoteVideoRef.current;
+    if (remoteVideoEl && remoteStreamState) {
+      if (remoteVideoEl.srcObject !== remoteStreamState) {
+        remoteVideoEl.srcObject = remoteStreamState;
+      }
+      void remoteVideoEl.play().catch(() => undefined);
+    }
+
+    const remoteAudioEl = remoteAudioRef.current;
+    if (remoteAudioEl && remoteStreamState) {
+      if (remoteAudioEl.srcObject !== remoteStreamState) {
+        remoteAudioEl.srcObject = remoteStreamState;
+      }
+      void remoteAudioEl.play().catch(() => undefined);
+    }
+  }, [
+    localStreamState,
+    remoteStreamState,
+    isVideoUnlocked,
+    isCameraOff,
+    hasCameraTrack,
+  ]);
 
   const cleanupCall = useCallback(() => {
     if (rafRef.current !== null) {
@@ -119,6 +139,8 @@ export function useBlindVibeCall({
     if (pcRef.current) {
       pcRef.current.onicecandidate = null;
       pcRef.current.ontrack = null;
+      pcRef.current.onnegotiationneeded = null;
+      pcRef.current.oniceconnectionstatechange = null;
       pcRef.current.onconnectionstatechange = null;
       pcRef.current.close();
       pcRef.current = null;
@@ -134,9 +156,104 @@ export function useBlindVibeCall({
       remoteAudioRef.current.srcObject = null;
     }
 
+    setLocalStreamState(null);
+    setRemoteStreamState(null);
+
     pendingIceRef.current = [];
     pendingOfferRef.current = null;
+    makingOfferRef.current = false;
+    ignoreOfferRef.current = false;
+    isSettingRemoteAnswerPendingRef.current = false;
+    iceRestartCountRef.current = 0;
+    lastIceRestartAtRef.current = 0;
+    mediaReadyRef.current = false;
   }, []);
+
+  const sendRenegotiationOffer = useCallback(
+    async (iceRestart = false) => {
+      const pc = pcRef.current;
+      if (!pc || !socket || !roomId || makingOfferRef.current) return;
+
+      try {
+        makingOfferRef.current = true;
+        const offer = await pc.createOffer(
+          iceRestart ? { iceRestart: true } : undefined
+        );
+        if (pcRef.current !== pc) return;
+        await pc.setLocalDescription(offer);
+        socket.emit("webrtc_offer", {
+          roomId,
+          offer: pc.localDescription ?? offer,
+        });
+      } catch {
+        setCallState("failed");
+      } finally {
+        makingOfferRef.current = false;
+      }
+    },
+    [socket, roomId]
+  );
+
+  const ensureLiveVideoTrackAttached = useCallback(async () => {
+    const pc = pcRef.current;
+    if (!pc) return;
+
+    let stream = localStreamRef.current;
+    let videoTrack =
+      stream?.getVideoTracks().find((t) => t.readyState === "live") ?? null;
+
+    if (!videoTrack && typeof navigator !== "undefined" && navigator.mediaDevices) {
+      try {
+        const camStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: "user",
+            width: { ideal: 640 },
+            height: { ideal: 480 },
+          },
+          audio: false,
+        });
+        videoTrack = camStream.getVideoTracks()[0] ?? null;
+        if (videoTrack) {
+          if (!stream) {
+            stream = new MediaStream([videoTrack]);
+            localStreamRef.current = stream;
+          } else {
+            stream.addTrack(videoTrack);
+          }
+          setLocalStreamState(new MediaStream(stream.getTracks()));
+          setMediaNotice(null);
+        }
+      } catch {
+        setMediaNotice(
+          "Camera permission denied or unavailable — staying audio-only."
+        );
+        return;
+      }
+    }
+
+    if (!videoTrack || !stream) return;
+
+    videoTrack.enabled = true;
+    setHasCameraTrack(true);
+    setIsCameraOff(false);
+
+    const existingVideoSender = pc
+      .getSenders()
+      .find((sender) => sender.track?.kind === "video");
+
+    if (existingVideoSender) {
+      const needsRenegotiation = existingVideoSender.track?.id !== videoTrack.id;
+      await existingVideoSender.replaceTrack(videoTrack);
+      if (needsRenegotiation && mediaReadyRef.current) {
+        await sendRenegotiationOffer(false);
+      }
+    } else {
+      pc.addTrack(videoTrack, stream);
+      if (mediaReadyRef.current) {
+        await sendRenegotiationOffer(false);
+      }
+    }
+  }, [sendRenegotiationOffer]);
 
   // 60-second Blind-Vibe countdown timer
   useEffect(() => {
@@ -165,31 +282,37 @@ export function useBlindVibeCall({
     }
 
     const activeSocket = socket;
+    const polite = !isInitiator;
     let cancelled = false;
+
     setCallState("initializing");
     setMediaNotice(null);
     setMediaError(null);
     setIsMicMuted(false);
     setIsCameraOff(false);
     setHasCameraTrack(false);
-    setHasRemoteStream(false);
     setHasRequestedVideo(false);
     setPartnerWantsVideo(false);
     setIsVideoUnlocked(false);
     setLocalAudioLevel(0);
     setRemoteAudioLevel(0);
 
-    const pc = new RTCPeerConnection({
-      iceServers: buildIceServers(),
-    });
+    iceRestartCountRef.current = 0;
+    lastIceRestartAtRef.current = 0;
+    makingOfferRef.current = false;
+    ignoreOfferRef.current = false;
+    isSettingRemoteAnswerPendingRef.current = false;
+    mediaReadyRef.current = false;
+
+    const pc = new RTCPeerConnection(createPeerConnectionConfig());
     pcRef.current = pc;
 
     const remoteStream = new MediaStream();
     remoteStreamRef.current = remoteStream;
+    setRemoteStreamState(remoteStream);
 
     let localAnalyser: AnalyserNode | null = null;
     let remoteAnalyser: AnalyserNode | null = null;
-    let mediaReady = false;
 
     const ensureAudioContext = (): AudioContext | null => {
       if (typeof window === "undefined") return null;
@@ -239,13 +362,51 @@ export function useBlindVibeCall({
       }
     };
 
+    const attemptIceRecovery = () => {
+      if (cancelled) return;
+      const now = Date.now();
+      if (now - lastIceRestartAtRef.current < 1500) {
+        return;
+      }
+
+      if (iceRestartCountRef.current >= MAX_ICE_RESTARTS) {
+        setCallState("failed");
+        return;
+      }
+
+      iceRestartCountRef.current += 1;
+      lastIceRestartAtRef.current = now;
+      setCallState("connecting");
+
+      if (!polite) {
+        void sendRenegotiationOffer(true);
+      } else {
+        activeSocket.emit("webrtc_ice_restart", { roomId });
+      }
+    };
+
     const processIncomingOffer = async (offer: RTCSessionDescriptionInit) => {
       if (cancelled) return;
+
+      const readyForOffer =
+        !makingOfferRef.current &&
+        (pc.signalingState === "stable" ||
+          isSettingRemoteAnswerPendingRef.current);
+      const offerCollision = !readyForOffer;
+
+      ignoreOfferRef.current = !polite && offerCollision;
+      if (ignoreOfferRef.current) {
+        return;
+      }
+
       await pc.setRemoteDescription(new RTCSessionDescription(offer));
       await flushPendingIceCandidates();
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
-      activeSocket.emit("webrtc_answer", { roomId, answer });
+      activeSocket.emit("webrtc_answer", {
+        roomId,
+        answer: pc.localDescription ?? answer,
+      });
     };
 
     pc.onicecandidate = (event) => {
@@ -257,16 +418,41 @@ export function useBlindVibeCall({
       }
     };
 
+    pc.onnegotiationneeded = () => {
+      if (cancelled || !mediaReadyRef.current) return;
+      if (!polite || pc.remoteDescription) {
+        void sendRenegotiationOffer(false);
+      }
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      if (cancelled) return;
+      const iceState = pc.iceConnectionState;
+      if (iceState === "connected" || iceState === "completed") {
+        iceRestartCountRef.current = 0;
+        setCallState("connected");
+      } else if (iceState === "checking") {
+        setCallState("connecting");
+      } else if (iceState === "failed") {
+        attemptIceRecovery();
+      } else if (iceState === "closed") {
+        setCallState("disconnected");
+      }
+    };
+
     pc.onconnectionstatechange = () => {
       if (cancelled) return;
       const state = pc.connectionState;
       if (state === "connected") {
+        iceRestartCountRef.current = 0;
         setCallState("connected");
       } else if (state === "connecting") {
         setCallState("connecting");
       } else if (state === "failed") {
-        setCallState("failed");
-      } else if (state === "disconnected" || state === "closed") {
+        attemptIceRecovery();
+      } else if (state === "disconnected") {
+        setCallState("connecting");
+      } else if (state === "closed") {
         setCallState("disconnected");
       }
     };
@@ -280,12 +466,14 @@ export function useBlindVibeCall({
             remoteStream.addTrack(track);
           }
         });
-      } else if (!remoteStream.getTracks().some((t) => t.id === event.track.id)) {
+      } else if (
+        !remoteStream.getTracks().some((t) => t.id === event.track.id)
+      ) {
         remoteStream.addTrack(event.track);
       }
 
-      setHasRemoteStream(true);
-      attachStreamsToElements();
+      // Emit a fresh MediaStream wrapper so React state always notifies useEffect
+      setRemoteStreamState(new MediaStream(remoteStream.getTracks()));
 
       if (event.track.kind === "audio" && !remoteAnalyser) {
         try {
@@ -311,14 +499,16 @@ export function useBlindVibeCall({
       offer?: RTCSessionDescriptionInit;
     }) => {
       if (cancelled || payload?.roomId !== roomId || !payload?.offer) return;
-      if (!mediaReady) {
+      if (!mediaReadyRef.current) {
         pendingOfferRef.current = payload.offer;
         return;
       }
       try {
         await processIncomingOffer(payload.offer);
       } catch {
-        setCallState("failed");
+        if (!ignoreOfferRef.current) {
+          setCallState("failed");
+        }
       }
     };
 
@@ -327,11 +517,14 @@ export function useBlindVibeCall({
       answer?: RTCSessionDescriptionInit;
     }) => {
       if (cancelled || payload?.roomId !== roomId || !payload?.answer) return;
+      isSettingRemoteAnswerPendingRef.current = true;
       try {
         await pc.setRemoteDescription(new RTCSessionDescription(payload.answer));
         await flushPendingIceCandidates();
       } catch {
         setCallState("failed");
+      } finally {
+        isSettingRemoteAnswerPendingRef.current = false;
       }
     };
 
@@ -351,6 +544,11 @@ export function useBlindVibeCall({
       }
     };
 
+    const handleIceRestartSignal = (payload: { roomId?: string }) => {
+      if (cancelled || payload?.roomId !== roomId || polite) return;
+      void sendRenegotiationOffer(true);
+    };
+
     const handlePartnerWantsVideo = (payload: { roomId?: string }) => {
       if (cancelled || payload?.roomId !== roomId) return;
       setPartnerWantsVideo(true);
@@ -358,19 +556,18 @@ export function useBlindVibeCall({
 
     const handleVideoUnlocked = (payload: { roomId?: string }) => {
       if (cancelled || payload?.roomId !== roomId) return;
+      setSecondsRemaining(0);
+      setHasRequestedVideo(true);
+      setPartnerWantsVideo(true);
       setIsVideoUnlocked(true);
-      if (localStreamRef.current) {
-        localStreamRef.current.getVideoTracks().forEach((track) => {
-          track.enabled = true;
-        });
-      }
-      setIsCameraOff(false);
+      void ensureLiveVideoTrackAttached();
     };
 
     // Register listeners synchronously before awaiting getUserMedia so early signals are buffered
     activeSocket.on("webrtc_offer", handleOffer);
     activeSocket.on("webrtc_answer", handleAnswer);
     activeSocket.on("webrtc_ice_candidate", handleIceCandidate);
+    activeSocket.on("webrtc_ice_restart", handleIceRestartSignal);
     activeSocket.on("partner_wants_video", handlePartnerWantsVideo);
     activeSocket.on("video_unlocked", handleVideoUnlocked);
 
@@ -433,10 +630,15 @@ export function useBlindVibeCall({
         setHasCameraTrack(videoTracks.length > 0);
 
         localStreamRef.current = stream;
+        setLocalStreamState(stream);
         stream.getTracks().forEach((track) => {
           pc.addTrack(track, stream);
         });
-        attachStreamsToElements();
+
+        // Pre-allocate video recvonly transceiver when local camera is absent so remote video can still arrive on reveal
+        if (videoTracks.length === 0 && !polite) {
+          pc.addTransceiver("video", { direction: "recvonly" });
+        }
 
         if (stream.getAudioTracks().length > 0) {
           try {
@@ -453,29 +655,24 @@ export function useBlindVibeCall({
             // Audio metering is non-critical
           }
         }
-      } else if (isInitiator) {
-        // Allow listen-only peer connection when local mic is denied
+      } else if (!polite) {
+        // Allow listen/watch peer connection when local media is denied
         pc.addTransceiver("audio", { direction: "recvonly" });
+        pc.addTransceiver("video", { direction: "recvonly" });
       }
 
-      mediaReady = true;
+      mediaReadyRef.current = true;
       setCallState("connecting");
 
-      if (isInitiator) {
-        try {
-          const offer = await pc.createOffer();
-          await pc.setLocalDescription(offer);
-          activeSocket.emit("webrtc_offer", { roomId, offer });
-        } catch {
-          if (!cancelled) setCallState("failed");
-        }
+      if (!polite) {
+        await sendRenegotiationOffer(false);
       } else if (pendingOfferRef.current) {
         const queuedOffer = pendingOfferRef.current;
         pendingOfferRef.current = null;
         try {
           await processIncomingOffer(queuedOffer);
         } catch {
-          if (!cancelled) setCallState("failed");
+          if (!cancelled && !ignoreOfferRef.current) setCallState("failed");
         }
       }
     }
@@ -487,11 +684,20 @@ export function useBlindVibeCall({
       activeSocket.off("webrtc_offer", handleOffer);
       activeSocket.off("webrtc_answer", handleAnswer);
       activeSocket.off("webrtc_ice_candidate", handleIceCandidate);
+      activeSocket.off("webrtc_ice_restart", handleIceRestartSignal);
       activeSocket.off("partner_wants_video", handlePartnerWantsVideo);
       activeSocket.off("video_unlocked", handleVideoUnlocked);
       cleanupCall();
     };
-  }, [socket, roomId, isInitiator, partnerLeft, attachStreamsToElements, cleanupCall]);
+  }, [
+    socket,
+    roomId,
+    isInitiator,
+    partnerLeft,
+    cleanupCall,
+    sendRenegotiationOffer,
+    ensureLiveVideoTrackAttached,
+  ]);
 
   const toggleMic = useCallback(() => {
     const stream = localStreamRef.current;
@@ -506,13 +712,20 @@ export function useBlindVibeCall({
   const toggleCamera = useCallback(() => {
     if (!isVideoUnlocked) return;
     const stream = localStreamRef.current;
-    if (!stream) return;
+    const liveVideoTracks =
+      stream?.getVideoTracks().filter((t) => t.readyState === "live") ?? [];
+
+    if (liveVideoTracks.length === 0) {
+      void ensureLiveVideoTrackAttached();
+      return;
+    }
+
     const nextCameraOff = !isCameraOff;
-    stream.getVideoTracks().forEach((track) => {
+    liveVideoTracks.forEach((track) => {
       track.enabled = !nextCameraOff;
     });
     setIsCameraOff(nextCameraOff);
-  }, [isVideoUnlocked, isCameraOff]);
+  }, [isVideoUnlocked, isCameraOff, ensureLiveVideoTrackAttached]);
 
   const requestVideoUnlock = useCallback(() => {
     if (!socket || !roomId || partnerLeft || secondsRemaining > 0) return;
