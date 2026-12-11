@@ -1,9 +1,11 @@
+export type AccountType = "STUDENT" | "OPEN_GUEST";
+
 export type VibeIntent =
   | "Friends & Hangouts"
   | "Study & Projects"
   | "Open to Dating";
 
-export type MatchScope = "MY_CAMPUS" | "CROSS_COLLEGE";
+export type MatchScope = "MY_CAMPUS" | "CROSS_COLLEGE" | "OPEN_LOUNGE";
 
 export type CrossCollegeRegion = "CITY" | "GLOBAL";
 
@@ -12,12 +14,13 @@ export interface Profile {
   email: string | null;
   full_name: string;
   username: string;
-  university_name: string;
+  account_type: AccountType;
+  university_name: string | null;
   university_domain: string | null;
   city: string;
   country: string;
-  major_or_stream: string;
-  graduation_year: number;
+  major_or_stream: string | null;
+  graduation_year: number | null;
   interests: string[];
   vibe_intent: VibeIntent;
   is_verified: boolean;
@@ -32,9 +35,11 @@ export interface FriendPeerSummary {
   id: string;
   full_name: string;
   username: string;
-  university_name: string;
+  account_type: AccountType;
+  university_name: string | null;
   city: string;
   vibe_intent: VibeIntent;
+  is_verified: boolean;
   is_online: boolean;
 }
 
@@ -51,11 +56,13 @@ export interface MatchPartner {
   id: string;
   full_name: string;
   username: string;
-  university_name: string;
+  account_type: AccountType;
+  university_name: string | null;
   city: string;
-  major_or_stream: string;
+  major_or_stream: string | null;
   interests: string[];
   vibe_intent: VibeIntent;
+  is_verified: boolean;
 }
 
 export interface MatchFoundPayload {
@@ -91,7 +98,9 @@ export interface DirectCallPeer {
   id: string;
   full_name: string;
   username: string;
-  university_name: string;
+  account_type: AccountType;
+  university_name: string | null;
+  is_verified: boolean;
 }
 
 export interface PendingFallbackSubmission {

@@ -7,6 +7,7 @@ import {
   AtSign,
   BookOpenCheck,
   Check,
+  Globe2,
   GraduationCap,
   Loader2,
   MapPin,
@@ -22,12 +23,13 @@ import {
   VIBE_INTENTS,
 } from "@/config/brand";
 import { createClient } from "@/lib/supabase/client";
-import type { VibeIntent } from "@/types/database";
+import type { AccountType, VibeIntent } from "@/types/database";
 import { BrandMark } from "@/components/ui/BrandMark";
 
 interface OnboardingFormProps {
   userId: string;
   email: string;
+  accountType: AccountType;
   detectedUniversityName: string;
   detectedDomain: string;
   isGenericDomain: boolean;
@@ -41,11 +43,13 @@ const GRADUATION_YEARS = Array.from({ length: 8 }, (_, idx) => CURRENT_YEAR + id
 export function OnboardingForm({
   userId,
   email,
+  accountType,
   detectedUniversityName,
   detectedDomain,
   isGenericDomain,
   countryHint,
 }: OnboardingFormProps) {
+  const isOpenGuest = accountType === "OPEN_GUEST";
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
 
@@ -120,13 +124,17 @@ export function OnboardingForm({
       return;
     }
 
-    if (!trimmedUniversity) {
+    if (!isOpenGuest && !trimmedUniversity) {
       setErrorMessage("Please confirm your university name.");
       return;
     }
 
-    if (!trimmedCity || !trimmedCountry || !trimmedMajor) {
-      setErrorMessage("Please fill in your city, country, and major/stream.");
+    if (!trimmedCity || !trimmedCountry || (!isOpenGuest && !trimmedMajor)) {
+      setErrorMessage(
+        isOpenGuest
+          ? "Please fill in your city and country."
+          : "Please fill in your city, country, and major/stream."
+      );
       return;
     }
 
@@ -143,15 +151,16 @@ export function OnboardingForm({
         email,
         full_name: trimmedName,
         username: normalizedUsername,
-        university_name: trimmedUniversity,
-        university_domain: detectedDomain || null,
+        account_type: accountType,
+        university_name: isOpenGuest ? null : trimmedUniversity,
+        university_domain: isOpenGuest ? null : detectedDomain || null,
         city: trimmedCity,
         country: trimmedCountry,
-        major_or_stream: trimmedMajor,
-        graduation_year: graduationYear,
+        major_or_stream: isOpenGuest ? null : trimmedMajor,
+        graduation_year: isOpenGuest ? null : graduationYear,
         interests,
         vibe_intent: vibeIntent,
-        is_verified: true,
+        is_verified: !isOpenGuest,
         is_online: true,
       });
 
@@ -182,23 +191,33 @@ export function OnboardingForm({
       <div className="mx-auto max-w-2xl">
         <header className="mb-6 flex items-center justify-between">
           <BrandMark size="sm" />
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Email Verified</span>
-          </div>
+          {isOpenGuest ? (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-300">
+              <Globe2 className="h-3.5 w-3.5" />
+              <span>Open Lounge &bull; Everyone</span>
+            </div>
+          ) : (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>Email Verified</span>
+            </div>
+          )}
         </header>
 
         <div className="rounded-3xl border border-slate-800 bg-surface/95 p-5 shadow-2xl backdrop-blur sm:p-8">
           <div className="mb-6">
             <span className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
-              Student Profile Setup
+              {isOpenGuest
+                ? "Open Lounge Profile Setup"
+                : "Student Profile Setup"}
             </span>
             <h1 className="mt-1.5 text-2xl font-bold text-white">
               Welcome to {BRAND_CONFIG.name}
             </h1>
             <p className="mt-1 text-sm text-slate-400">
-              Set up your campus card so peers know who they&apos;re hanging out
-              with. Signed in as{" "}
+              {isOpenGuest
+                ? "Set up your Open Lounge card — no student ID required. Signed in as "
+                : "Set up your campus card so peers know who they're hanging out with. Signed in as "}
               <span className="font-medium text-slate-200">{email}</span>.
             </p>
           </div>
@@ -252,39 +271,41 @@ export function OnboardingForm({
               </div>
             </div>
 
-            {/* University */}
-            <div>
-              <div className="mb-1.5 flex items-center justify-between gap-2">
-                <label
-                  htmlFor="university-name"
-                  className="block text-xs font-medium text-slate-300"
-                >
-                  University Name *
-                </label>
-                <span className="text-[11px] font-medium text-emerald-400">
-                  {isUniversityEditable
-                    ? "Generic academic domain — editable"
-                    : "Auto-detected from campus domain"}
-                </span>
+            {/* University (Student accounts only) */}
+            {!isOpenGuest && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="university-name"
+                    className="block text-xs font-medium text-slate-300"
+                  >
+                    University Name *
+                  </label>
+                  <span className="text-[11px] font-medium text-emerald-400">
+                    {isUniversityEditable
+                      ? "Generic academic domain — editable"
+                      : "Auto-detected from campus domain"}
+                  </span>
+                </div>
+                <div className="relative">
+                  <School className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                  <input
+                    id="university-name"
+                    type="text"
+                    required={!isOpenGuest}
+                    readOnly={!isUniversityEditable}
+                    value={universityName}
+                    onChange={(e) => setUniversityName(e.target.value)}
+                    placeholder="Enter your university name"
+                    className={`w-full rounded-xl border py-2.5 pl-9 pr-3 text-sm focus:outline-none ${
+                      isUniversityEditable
+                        ? "border-slate-800 bg-canvas text-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                        : "cursor-default border-emerald-500/30 bg-emerald-500/5 text-emerald-100"
+                    }`}
+                  />
+                </div>
               </div>
-              <div className="relative">
-                <School className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                <input
-                  id="university-name"
-                  type="text"
-                  required
-                  readOnly={!isUniversityEditable}
-                  value={universityName}
-                  onChange={(e) => setUniversityName(e.target.value)}
-                  placeholder="Enter your university name"
-                  className={`w-full rounded-xl border py-2.5 pl-9 pr-3 text-sm focus:outline-none ${
-                    isUniversityEditable
-                      ? "border-slate-800 bg-canvas text-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                      : "cursor-default border-emerald-500/30 bg-emerald-500/5 text-emerald-100"
-                  }`}
-                />
-              </div>
-            </div>
+            )}
 
             {/* Location */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -328,53 +349,55 @@ export function OnboardingForm({
               </div>
             </div>
 
-            {/* Academic details */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div className="sm:col-span-2">
-                <label
-                  htmlFor="major"
-                  className="mb-1.5 block text-xs font-medium text-slate-300"
-                >
-                  Major / Stream *
-                </label>
-                <div className="relative">
-                  <BookOpenCheck className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                  <input
-                    id="major"
-                    type="text"
-                    required
-                    value={major}
-                    onChange={(e) => setMajor(e.target.value)}
-                    placeholder="Computer Science & Engineering"
-                    className="w-full rounded-xl border border-slate-800 bg-canvas py-2.5 pl-9 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="graduation-year"
-                  className="mb-1.5 block text-xs font-medium text-slate-300"
-                >
-                  Grad Year *
-                </label>
-                <div className="relative">
-                  <GraduationCap className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                  <select
-                    id="graduation-year"
-                    value={graduationYear}
-                    onChange={(e) => setGraduationYear(Number(e.target.value))}
-                    className="w-full appearance-none rounded-xl border border-slate-800 bg-canvas py-2.5 pl-9 pr-3 text-sm text-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+            {/* Academic details (Student accounts only) */}
+            {!isOpenGuest && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="major"
+                    className="mb-1.5 block text-xs font-medium text-slate-300"
                   >
-                    {GRADUATION_YEARS.map((year) => (
-                      <option key={year} value={year}>
-                        Class of {year}
-                      </option>
-                    ))}
-                  </select>
+                    Major / Stream *
+                  </label>
+                  <div className="relative">
+                    <BookOpenCheck className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                    <input
+                      id="major"
+                      type="text"
+                      required={!isOpenGuest}
+                      value={major}
+                      onChange={(e) => setMajor(e.target.value)}
+                      placeholder="Computer Science & Engineering"
+                      className="w-full rounded-xl border border-slate-800 bg-canvas py-2.5 pl-9 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="graduation-year"
+                    className="mb-1.5 block text-xs font-medium text-slate-300"
+                  >
+                    Grad Year *
+                  </label>
+                  <div className="relative">
+                    <GraduationCap className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                    <select
+                      id="graduation-year"
+                      value={graduationYear}
+                      onChange={(e) => setGraduationYear(Number(e.target.value))}
+                      className="w-full appearance-none rounded-xl border border-slate-800 bg-canvas py-2.5 pl-9 pr-3 text-sm text-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    >
+                      {GRADUATION_YEARS.map((year) => (
+                        <option key={year} value={year}>
+                          Class of {year}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Interest tags (max 5) */}
             <div>

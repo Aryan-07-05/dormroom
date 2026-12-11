@@ -18,11 +18,11 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   if (user) {
     const { data: profile } = await supabase
       .from("profiles")
-      .select("university_name, is_verified")
+      .select("university_name, is_verified, account_type")
       .eq("id", user.id)
       .maybeSingle();
 
-    if (profile && !profile.is_verified) {
+    if (profile && !profile.is_verified && profile.account_type !== "OPEN_GUEST") {
       pendingProfileUniversity = profile.university_name;
     }
   }

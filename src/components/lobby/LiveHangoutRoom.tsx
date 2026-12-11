@@ -9,6 +9,7 @@ import {
   Check,
   Clock,
   Flag,
+  Globe2,
   GraduationCap,
   Headphones,
   Loader2,
@@ -221,10 +222,17 @@ export function LiveHangoutRoom({
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Verified &bull; {partner.university_name}
-              </span>
+              {partner.is_verified && partner.account_type !== "OPEN_GUEST" ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Verified &bull; {partner.university_name}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-medium text-indigo-300">
+                  <Globe2 className="h-3.5 w-3.5" />
+                  Open Lounge &bull; Everyone
+                </span>
+              )}
               <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-medium text-indigo-300">
                 <Sparkles className="h-3 w-3" />
                 {partner.vibe_intent}
@@ -241,10 +249,12 @@ export function LiveHangoutRoom({
                 </span>
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
-                <span className="inline-flex items-center gap-1">
-                  <GraduationCap className="h-3.5 w-3.5 text-indigo-400" />
-                  {partner.major_or_stream}
-                </span>
+                {partner.major_or_stream && (
+                  <span className="inline-flex items-center gap-1">
+                    <GraduationCap className="h-3.5 w-3.5 text-indigo-400" />
+                    {partner.major_or_stream}
+                  </span>
+                )}
                 <span className="inline-flex items-center gap-1">
                   <MapPin className="h-3.5 w-3.5 text-emerald-400" />
                   {partner.city}

@@ -36,6 +36,7 @@ export function LandingGate({
   const supabase = useMemo(() => createClient(), []);
 
   const [email, setEmail] = useState("");
+  const [authMode, setAuthMode] = useState<"student" | "open_lounge">("student");
   const [otpCode, setOtpCode] = useState("");
   const [otpSentTo, setOtpSentTo] = useState<string | null>(null);
   const [detectedUniversity, setDetectedUniversity] = useState<string>("");
@@ -64,14 +65,26 @@ export function LandingGate({
     setStatusMessage(null);
 
     const normalizedEmail = targetEmail.trim().toLowerCase();
-    const { isValid, universityName } = verifyStudentDomain(normalizedEmail);
 
-    if (!isValid) {
-      setErrorMessage(
-        "That doesn't match a supported university email domain (.edu, .ac.in, .edu.au, .ac.uk, or known campuses). Use your college email or verify with your Student ID below."
-      );
+    let universityName = "Open Lounge";
+    if (authMode === "student") {
+      const check = verifyStudentDomain(normalizedEmail);
+      if (!check.isValid) {
+        setErrorMessage(
+          "That doesn't match a supported university email domain (.edu, .ac.in, .edu.au, .ac.uk, or known campuses). Use your college email, verify with your Student ID, or switch to Open Lounge below."
+        );
+        return;
+      }
+      universityName = check.universityName;
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizedEmail)) {
+      setErrorMessage("Please enter a valid email address.");
       return;
     }
+
+    const redirectPath =
+      authMode === "open_lounge"
+        ? `${window.location.origin}/auth/callback?mode=open_lounge`
+        : `${window.location.origin}/auth/callback`;
 
     setIsSendingOtp(true);
     try {
@@ -79,7 +92,7 @@ export function LandingGate({
         email: normalizedEmail,
         options: {
           shouldCreateUser: true,
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          emailRedirectTo: redirectPath,
         },
       });
 
@@ -139,16 +152,20 @@ export function LandingGate({
 
       const { data: profile } = await supabase
         .from("profiles")
-        .select("id, is_verified")
+        .select("id, is_verified, account_type")
         .eq("id", userId)
         .maybeSingle();
 
       if (!profile) {
-        router.push("/onboarding");
-      } else if (!profile.is_verified) {
-        router.push("/pending-verification");
-      } else {
+        router.push(
+          authMode === "open_lounge"
+            ? "/onboarding?mode=open_lounge"
+            : "/onboarding"
+        );
+      } else if (profile.is_verified || profile.account_type === "OPEN_GUEST") {
         router.push("/lobby");
+      } else {
+        router.push("/pending-verification");
       }
       router.refresh();
     } catch {
@@ -279,19 +296,26 @@ export function LandingGate({
                   <div className="mb-5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
-                        Student Verification Gate
+                        {authMode === "open_lounge"
+                          ? "Open Lounge Access"
+                          : "Student Verification Gate"}
                       </span>
                       <span className="inline-flex items-center gap-1 text-xs text-slate-400">
                         <Globe2 className="h-3.5 w-3.5" />
-                        Global &amp; India
+                        {authMode === "open_lounge"
+                          ? "Everyone • No ID"
+                          : "Global & India"}
                       </span>
                     </div>
                     <h2 className="mt-1.5 text-xl font-bold text-white">
-                      Enter your college email
+                      {authMode === "open_lounge"
+                        ? "Continue with any email"
+                        : "Enter your college email"}
                     </h2>
                     <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                      We&apos;ll send a one-time verification code to confirm you
-                      belong to a university campus.
+                      {authMode === "open_lounge"
+                        ? "Join Open Lounge hangouts with any personal email — no student ID required. Verified campus rooms stay reserved for verified college emails."
+                        : "We'll send a one-time verification code to confirm you belong to a university campus."}
                     </p>
                   </div>
 
@@ -301,7 +325,9 @@ export function LandingGate({
                         htmlFor="student-email"
                         className="mb-1.5 block text-xs font-medium text-slate-300"
                       >
-                        University Email Address
+                        {authMode === "open_lounge"
+                          ? "Email Address"
+                          : "University Email Address"}
                       </label>
                       <input
                         id="student-email"
@@ -313,29 +339,36 @@ export function LandingGate({
                           setEmail(e.target.value);
                           if (errorMessage) setErrorMessage(null);
                         }}
-                        placeholder="you@stanford.edu or you@iitb.ac.in"
+                        placeholder={
+                          authMode === "open_lounge"
+                            ? "you@gmail.com"
+                            : "you@stanford.edu or you@iitb.ac.in"
+                        }
                         className="w-full rounded-xl border border-slate-800 bg-canvas px-3.5 py-3 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                       />
 
-                      {email.includes("@") && liveDomainCheck.domain && (
-                        <div className="mt-2">
-                          {liveDomainCheck.isValid ? (
-                            <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300">
-                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                              <span>
-                                {liveDomainCheck.isGenericMatch
-                                  ? `Academic domain recognized (${liveDomainCheck.domain})`
-                                  : `Verified Campus: ${liveDomainCheck.universityName}`}
-                              </span>
-                            </div>
-                          ) : (
-                            <p className="text-xs text-amber-300/90">
-                              Not a recognized university domain yet. Use your
-                              campus email or Student ID fallback.
-                            </p>
-                          )}
-                        </div>
-                      )}
+                      {authMode === "student" &&
+                        email.includes("@") &&
+                        liveDomainCheck.domain && (
+                          <div className="mt-2">
+                            {liveDomainCheck.isValid ? (
+                              <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300">
+                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                <span>
+                                  {liveDomainCheck.isGenericMatch
+                                    ? `Academic domain recognized (${liveDomainCheck.domain})`
+                                    : `Verified Campus: ${liveDomainCheck.universityName}`}
+                                </span>
+                              </div>
+                            ) : (
+                              <p className="text-xs text-amber-300/90">
+                                Not a recognized university domain yet. Use your
+                                campus email, Student ID fallback, or Open
+                                Lounge.
+                              </p>
+                            )}
+                          </div>
+                        )}
                     </div>
 
                     {errorMessage && (
@@ -356,7 +389,9 @@ export function LandingGate({
                         </>
                       ) : (
                         <>
-                          Continue with College Email
+                          {authMode === "open_lounge"
+                            ? "Continue to Open Lounge"
+                            : "Continue with College Email"}
                           <ArrowRight className="h-4 w-4" />
                         </>
                       )}
@@ -371,24 +406,57 @@ export function LandingGate({
                     <div className="h-px flex-1 bg-slate-800" />
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setIsFallbackModalOpen(true)}
-                    className="w-full rounded-xl border border-slate-800 bg-surface-elevated/60 px-4 py-2.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:bg-slate-800 hover:text-white"
-                  >
-                    My college doesn&apos;t issue student emails
-                  </button>
+                  <div className="space-y-2.5">
+                    {authMode === "student" ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAuthMode("open_lounge");
+                            setErrorMessage(null);
+                          }}
+                          className="w-full rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-4 py-2.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/20"
+                        >
+                          Continue without a student ID (Open Lounge)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsFallbackModalOpen(true)}
+                          className="w-full rounded-xl border border-slate-800 bg-surface-elevated/60 px-4 py-2.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:bg-slate-800 hover:text-white"
+                        >
+                          My college doesn&apos;t issue student emails
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthMode("student");
+                          setErrorMessage(null);
+                        }}
+                        className="w-full rounded-xl border border-slate-800 bg-surface-elevated/60 px-4 py-2.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:bg-slate-800 hover:text-white"
+                      >
+                        Have a college email? Verify as a Student
+                      </button>
+                    )}
+                  </div>
                 </>
               ) : (
                 <div className="space-y-4">
                   <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
                     <MailCheck className="h-3.5 w-3.5" />
-                    <span>{detectedUniversity}</span>
+                    <span>
+                      {authMode === "open_lounge"
+                        ? "Open Lounge • No ID Needed"
+                        : detectedUniversity}
+                    </span>
                   </div>
 
                   <div>
                     <h2 className="text-xl font-bold text-white">
-                      Check your college inbox
+                      {authMode === "open_lounge"
+                        ? "Check your email inbox"
+                        : "Check your college inbox"}
                     </h2>
                     <p className="mt-1 text-xs leading-relaxed text-slate-400">
                       {statusMessage}

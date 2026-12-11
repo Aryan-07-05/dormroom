@@ -1,9 +1,17 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { inspectStudentDomain } from "@/lib/verify-student-domain";
+import type { AccountType } from "@/types/database";
 import { OnboardingForm } from "@/components/onboarding/OnboardingForm";
 
-export default async function OnboardingPage() {
+interface OnboardingPageProps {
+  searchParams: Promise<{ mode?: string }>;
+}
+
+export default async function OnboardingPage({
+  searchParams,
+}: OnboardingPageProps) {
+  const params = await searchParams;
   const supabase = await createClient();
 
   const {
@@ -16,11 +24,14 @@ export default async function OnboardingPage() {
 
   const { data: existingProfile } = await supabase
     .from("profiles")
-    .select("id, is_verified")
+    .select("id, is_verified, account_type")
     .eq("id", user.id)
     .maybeSingle();
 
-  if (existingProfile?.is_verified) {
+  if (
+    existingProfile &&
+    (existingProfile.is_verified || existingProfile.account_type === "OPEN_GUEST")
+  ) {
     redirect("/lobby");
   }
 
@@ -29,11 +40,16 @@ export default async function OnboardingPage() {
   }
 
   const domainDetails = inspectStudentDomain(user.email);
+  const accountType: AccountType =
+    params.mode === "open_lounge" || !domainDetails.isValid
+      ? "OPEN_GUEST"
+      : "STUDENT";
 
   return (
     <OnboardingForm
       userId={user.id}
       email={user.email}
+      accountType={accountType}
       detectedUniversityName={domainDetails.universityName}
       detectedDomain={domainDetails.domain}
       isGenericDomain={domainDetails.isGenericMatch}

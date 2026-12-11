@@ -36,7 +36,10 @@ export default async function LobbyPage() {
     redirect("/onboarding");
   }
 
-  if (!profileData.is_verified) {
+  const hasLobbyAccess =
+    profileData.is_verified || profileData.account_type === "OPEN_GUEST";
+
+  if (!hasLobbyAccess) {
     redirect("/");
   }
 
@@ -66,7 +69,7 @@ export default async function LobbyPage() {
     const { data: peers } = await supabase
       .from("profiles")
       .select(
-        "id, full_name, username, university_name, city, vibe_intent, is_online"
+        "id, full_name, username, account_type, university_name, city, vibe_intent, is_verified, is_online"
       )
       .in("id", peerIds);
 
@@ -92,16 +95,18 @@ export default async function LobbyPage() {
 
   // Live online counts for Campus vs Global scopes
   const [{ count: campusCount }, { count: globalCount }] = await Promise.all([
+    profile.university_name
+      ? supabase
+          .from("profiles")
+          .select("id", { count: "exact", head: true })
+          .eq("is_verified", true)
+          .eq("is_online", true)
+          .eq("university_name", profile.university_name)
+      : Promise.resolve({ count: 0 }),
     supabase
       .from("profiles")
       .select("id", { count: "exact", head: true })
-      .eq("is_verified", true)
-      .eq("is_online", true)
-      .eq("university_name", profile.university_name),
-    supabase
-      .from("profiles")
-      .select("id", { count: "exact", head: true })
-      .eq("is_verified", true)
+      .or("is_verified.eq.true,account_type.eq.OPEN_GUEST")
       .eq("is_online", true),
   ]);
 

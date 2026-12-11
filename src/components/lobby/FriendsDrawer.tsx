@@ -117,7 +117,12 @@ export function FriendsDrawer({
                         {req.peer.full_name}
                       </p>
                       <p className="truncate text-xs text-slate-400">
-                        @{req.peer.username} &middot; {req.peer.university_name}
+                        @{req.peer.username} &middot;{" "}
+                        {req.peer.is_verified &&
+                        req.peer.account_type !== "OPEN_GUEST" &&
+                        req.peer.university_name
+                          ? req.peer.university_name
+                          : "Open Lounge"}
                       </p>
                     </div>
                     <span className="shrink-0 rounded-full border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-[10px] font-medium text-slate-300">
@@ -162,7 +167,11 @@ export function FriendsDrawer({
                       {req.peer.full_name}
                     </p>
                     <p className="truncate text-xs text-slate-500">
-                      {req.peer.university_name}
+                      {req.peer.is_verified &&
+                      req.peer.account_type !== "OPEN_GUEST" &&
+                      req.peer.university_name
+                        ? req.peer.university_name
+                        : "Open Lounge"}
                     </p>
                   </div>
                   <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-800 px-2.5 py-0.5 text-[11px] text-slate-400">
@@ -225,7 +234,11 @@ export function FriendsDrawer({
                         </p>
                         <p className="truncate text-xs text-slate-400">
                           @{friend.peer.username} &middot;{" "}
-                          {friend.peer.university_name}
+                          {friend.peer.is_verified &&
+                          friend.peer.account_type !== "OPEN_GUEST" &&
+                          friend.peer.university_name
+                            ? friend.peer.university_name
+                            : "Open Lounge"}
                         </p>
                       </div>
                     </div>

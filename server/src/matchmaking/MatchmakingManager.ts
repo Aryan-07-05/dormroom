@@ -27,11 +27,13 @@ export function toPartnerPayload(profile: AuthenticatedProfile): PartnerPayload 
     id: profile.id,
     full_name: profile.full_name,
     username: profile.username,
+    account_type: profile.account_type ?? "STUDENT",
     university_name: profile.university_name,
     city: profile.city,
     major_or_stream: profile.major_or_stream,
     interests: profile.interests,
     vibe_intent: profile.vibe_intent,
+    is_verified: profile.is_verified,
   };
 }
 
@@ -39,7 +41,7 @@ function getCampusDomainKey(profile: AuthenticatedProfile): string {
   if (profile.university_domain && profile.university_domain.trim().length > 0) {
     return profile.university_domain.trim().toLowerCase();
   }
-  return profile.university_name.trim().toLowerCase();
+  return (profile.university_name ?? "").trim().toLowerCase();
 }
 
 export class MatchmakingManager {
@@ -157,6 +159,21 @@ export class MatchmakingManager {
     }
 
     if (candidate.scope !== incoming.scope) {
+      return false;
+    }
+
+    if (incoming.scope === "OPEN_LOUNGE") {
+      return true;
+    }
+
+    const candidateIsVerifiedStudent =
+      candidate.profile.is_verified &&
+      candidate.profile.account_type !== "OPEN_GUEST";
+    const incomingIsVerifiedStudent =
+      incoming.profile.is_verified &&
+      incoming.profile.account_type !== "OPEN_GUEST";
+
+    if (!candidateIsVerifiedStudent || !incomingIsVerifiedStudent) {
       return false;
     }
 

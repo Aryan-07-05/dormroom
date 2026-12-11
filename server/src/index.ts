@@ -83,20 +83,26 @@ io.use(async (socket, next) => {
     const { data: profile, error: profileError } = await supabaseAdmin
       .from("profiles")
       .select(
-        "id, full_name, username, university_name, university_domain, city, country, major_or_stream, interests, vibe_intent, is_verified"
+        "id, full_name, username, account_type, university_name, university_domain, city, country, major_or_stream, interests, vibe_intent, is_verified"
       )
       .eq("id", user.id)
       .maybeSingle();
 
     if (profileError || !profile) {
-      return next(new Error("Student profile not found."));
+      return next(new Error("Profile not found."));
     }
 
-    if (!profile.is_verified) {
+    const hasLobbyAccess =
+      profile.is_verified || profile.account_type === "OPEN_GUEST";
+
+    if (!hasLobbyAccess) {
       return next(new Error("Student verification required."));
     }
 
-    socket.data.profile = profile as AuthenticatedProfile;
+    socket.data.profile = {
+      ...profile,
+      account_type: profile.account_type ?? "STUDENT",
+    } as AuthenticatedProfile;
     return next();
   } catch {
     return next(new Error("Authentication check failed."));
@@ -154,13 +160,39 @@ function relayWebRtcSignal(
   }
 }
 
+function toPeerSummary(profile: AuthenticatedProfile) {
+  return {
+    id: profile.id,
+    full_name: profile.full_name,
+    username: profile.username,
+    account_type: profile.account_type ?? "STUDENT",
+    university_name: profile.university_name,
+    city: profile.city,
+    vibe_intent: profile.vibe_intent,
+    is_verified: profile.is_verified,
+    is_online: true,
+  };
+}
+
 function handleQueueJoin(
   socket: Socket,
   profile: AuthenticatedProfile,
   payload?: JoinQueuePayload
 ) {
-  const scope: MatchScope =
-    payload?.scope === "CROSS_COLLEGE" ? "CROSS_COLLEGE" : "MY_CAMPUS";
+  const isOpenGuest =
+    profile.account_type === "OPEN_GUEST" || !profile.is_verified;
+
+  let scope: MatchScope =
+    payload?.scope === "OPEN_LOUNGE"
+      ? "OPEN_LOUNGE"
+      : payload?.scope === "CROSS_COLLEGE"
+      ? "CROSS_COLLEGE"
+      : "MY_CAMPUS";
+
+  if (isOpenGuest) {
+    scope = "OPEN_LOUNGE";
+  }
+
   const crossCollegeRegion: CrossCollegeRegion =
     payload?.crossCollegeRegion === "CITY" ? "CITY" : "GLOBAL";
 
@@ -367,15 +399,7 @@ io.on("connection", async (socket) => {
               addresseeId: updated.addressee_id,
               status: "ACCEPTED",
               createdAt: updated.created_at,
-              peer: {
-                id: partnerProfile.id,
-                full_name: partnerProfile.full_name,
-                username: partnerProfile.username,
-                university_name: partnerProfile.university_name,
-                city: partnerProfile.city,
-                vibe_intent: partnerProfile.vibe_intent,
-                is_online: true,
-              },
+              peer: toPeerSummary(partnerProfile),
             });
 
             emitToUser(targetUserId, "friend_request_accepted", {
@@ -384,15 +408,7 @@ io.on("connection", async (socket) => {
               addresseeId: updated.addressee_id,
               status: "ACCEPTED",
               createdAt: updated.created_at,
-              peer: {
-                id: profile.id,
-                full_name: profile.full_name,
-                username: profile.username,
-                university_name: profile.university_name,
-                city: profile.city,
-                vibe_intent: profile.vibe_intent,
-                is_online: true,
-              },
+              peer: toPeerSummary(profile),
             });
           }
           return;
@@ -432,15 +448,7 @@ io.on("connection", async (socket) => {
           addressee_id: inserted.addressee_id,
           status: "PENDING",
           created_at: inserted.created_at,
-          peer: {
-            id: partnerProfile.id,
-            full_name: partnerProfile.full_name,
-            username: partnerProfile.username,
-            university_name: partnerProfile.university_name,
-            city: partnerProfile.city,
-            vibe_intent: partnerProfile.vibe_intent,
-            is_online: true,
-          },
+          peer: toPeerSummary(partnerProfile),
         },
       });
 
@@ -452,15 +460,7 @@ io.on("connection", async (socket) => {
           addressee_id: inserted.addressee_id,
           status: "PENDING",
           created_at: inserted.created_at,
-          peer: {
-            id: profile.id,
-            full_name: profile.full_name,
-            username: profile.username,
-            university_name: profile.university_name,
-            city: profile.city,
-            vibe_intent: profile.vibe_intent,
-            is_online: true,
-          },
+          peer: toPeerSummary(profile),
         },
       });
     }
@@ -498,7 +498,7 @@ io.on("connection", async (socket) => {
       const { data: requesterProfile } = await supabaseAdmin
         .from("profiles")
         .select(
-          "id, full_name, username, university_name, city, vibe_intent, is_online"
+          "id, full_name, username, account_type, university_name, city, vibe_intent, is_verified, is_online"
         )
         .eq("id", updated.requester_id)
         .maybeSingle();
@@ -518,15 +518,7 @@ io.on("connection", async (socket) => {
         addresseeId: updated.addressee_id,
         status: "ACCEPTED",
         createdAt: updated.created_at,
-        peer: {
-          id: profile.id,
-          full_name: profile.full_name,
-          username: profile.username,
-          university_name: profile.university_name,
-          city: profile.city,
-          vibe_intent: profile.vibe_intent,
-          is_online: true,
-        },
+        peer: toPeerSummary(profile),
       });
     }
   );
@@ -609,7 +601,9 @@ io.on("connection", async (socket) => {
           id: profile.id,
           full_name: profile.full_name,
           username: profile.username,
+          account_type: profile.account_type ?? "STUDENT",
           university_name: profile.university_name,
+          is_verified: profile.is_verified,
         },
       });
     }

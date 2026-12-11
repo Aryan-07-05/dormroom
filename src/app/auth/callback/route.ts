@@ -7,6 +7,7 @@ export async function GET(request: Request) {
   const code = searchParams.get("code");
   const tokenHash = searchParams.get("token_hash");
   const type = searchParams.get("type") as EmailOtpType | null;
+  const mode = searchParams.get("mode");
 
   const supabase = await createClient();
 
@@ -43,17 +44,21 @@ export async function GET(request: Request) {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id, is_verified")
+    .select("id, is_verified, account_type")
     .eq("id", user.id)
     .maybeSingle();
 
   if (!profile) {
-    return NextResponse.redirect(`${origin}/onboarding`);
+    const onboardingTarget =
+      mode === "open_lounge"
+        ? `${origin}/onboarding?mode=open_lounge`
+        : `${origin}/onboarding`;
+    return NextResponse.redirect(onboardingTarget);
   }
 
-  if (!profile.is_verified) {
-    return NextResponse.redirect(`${origin}/pending-verification`);
+  if (profile.is_verified || profile.account_type === "OPEN_GUEST") {
+    return NextResponse.redirect(`${origin}/lobby`);
   }
 
-  return NextResponse.redirect(`${origin}/lobby`);
+  return NextResponse.redirect(`${origin}/pending-verification`);
 }

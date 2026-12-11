@@ -1,4 +1,6 @@
-export type MatchScope = "MY_CAMPUS" | "CROSS_COLLEGE";
+export type AccountType = "STUDENT" | "OPEN_GUEST";
+
+export type MatchScope = "MY_CAMPUS" | "CROSS_COLLEGE" | "OPEN_LOUNGE";
 
 export type CrossCollegeRegion = "CITY" | "GLOBAL";
 
@@ -11,11 +13,12 @@ export interface AuthenticatedProfile {
   id: string;
   full_name: string;
   username: string;
-  university_name: string;
+  account_type: AccountType;
+  university_name: string | null;
   university_domain: string | null;
   city: string;
   country: string;
-  major_or_stream: string;
+  major_or_stream: string | null;
   interests: string[];
   vibe_intent: VibeIntent;
   is_verified: boolean;
@@ -25,11 +28,13 @@ export interface PartnerPayload {
   id: string;
   full_name: string;
   username: string;
-  university_name: string;
+  account_type: AccountType;
+  university_name: string | null;
   city: string;
-  major_or_stream: string;
+  major_or_stream: string | null;
   interests: string[];
   vibe_intent: VibeIntent;
+  is_verified: boolean;
 }
 
 export interface JoinQueuePayload {

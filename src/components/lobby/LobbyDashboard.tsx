@@ -50,7 +50,12 @@ export function LobbyDashboard({
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
 
-  const [scope, setScope] = useState<MatchScope>("MY_CAMPUS");
+  const isOpenGuest = profile.account_type === "OPEN_GUEST";
+  const isVerifiedStudent = profile.is_verified && !isOpenGuest;
+
+  const [scope, setScope] = useState<MatchScope>(
+    isOpenGuest ? "OPEN_LOUNGE" : "MY_CAMPUS"
+  );
   const [crossCollegeRegion, setCrossCollegeRegion] =
     useState<CrossCollegeRegion>("GLOBAL");
   const [isOnline, setIsOnline] = useState<boolean>(profile.is_online ?? true);
@@ -211,12 +216,19 @@ export function LobbyDashboard({
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <BrandMark size="sm" />
-            <div className="hidden items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300 sm:inline-flex">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">
-                Verified &bull; {profile.university_name}
-              </span>
-            </div>
+            {isVerifiedStudent ? (
+              <div className="hidden items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300 sm:inline-flex">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">
+                  Verified &bull; {profile.university_name}
+                </span>
+              </div>
+            ) : (
+              <div className="hidden items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-300 sm:inline-flex">
+                <Globe2 className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Open Lounge &bull; Everyone</span>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
@@ -235,7 +247,7 @@ export function LobbyDashboard({
                 <WifiOff className="h-3.5 w-3.5 text-amber-400" />
               )}
               <span>
-                {onlineCount} {onlineCount === 1 ? "student" : "students"} live
+                {onlineCount} {onlineCount === 1 ? "peer" : "peers"} live
               </span>
             </div>
 
@@ -286,14 +298,21 @@ export function LobbyDashboard({
           </div>
         </div>
 
-        {/* Mobile verified college + online bar */}
+        {/* Mobile verified college / Open Lounge + online bar */}
         <div className="flex items-center justify-between border-t border-slate-800/70 px-4 py-2 sm:hidden">
-          <div className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-emerald-300">
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">
-              Verified &bull; {profile.university_name}
-            </span>
-          </div>
+          {isVerifiedStudent ? (
+            <div className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-emerald-300">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                Verified &bull; {profile.university_name}
+              </span>
+            </div>
+          ) : (
+            <div className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-indigo-300">
+              <Globe2 className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Open Lounge &bull; Everyone</span>
+            </div>
+          )}
           <span className="shrink-0 text-[11px] text-slate-400">
             {onlineCount} live
           </span>
@@ -330,7 +349,7 @@ export function LobbyDashboard({
                 {/* Scope Toggle Switch */}
                 <section className="rounded-3xl border border-slate-800 bg-surface/90 p-2 shadow-lg backdrop-blur">
                   <div
-                    className="grid grid-cols-2 gap-2"
+                    className="grid grid-cols-1 gap-2 sm:grid-cols-3"
                     role="tablist"
                     aria-label="Matching scope"
                   >
@@ -338,9 +357,14 @@ export function LobbyDashboard({
                       type="button"
                       role="tab"
                       aria-selected={scope === "MY_CAMPUS"}
-                      disabled={queueState === "searching"}
+                      disabled={queueState === "searching" || isOpenGuest}
+                      title={
+                        isOpenGuest
+                          ? "Verified college email required for campus-only rooms"
+                          : undefined
+                      }
                       onClick={() => setScope("MY_CAMPUS")}
-                      className={`flex items-center justify-center gap-2 rounded-2xl px-4 py-3 text-xs font-semibold transition disabled:opacity-60 sm:text-sm ${
+                      className={`flex items-center justify-center gap-2 rounded-2xl px-3 py-3 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm ${
                         scope === "MY_CAMPUS"
                           ? "bg-indigo-500 text-white shadow-glow"
                           : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
@@ -354,9 +378,14 @@ export function LobbyDashboard({
                       type="button"
                       role="tab"
                       aria-selected={scope === "CROSS_COLLEGE"}
-                      disabled={queueState === "searching"}
+                      disabled={queueState === "searching" || isOpenGuest}
+                      title={
+                        isOpenGuest
+                          ? "Verified college email required for verified cross-college rooms"
+                          : undefined
+                      }
                       onClick={() => setScope("CROSS_COLLEGE")}
-                      className={`flex items-center justify-center gap-2 rounded-2xl px-4 py-3 text-xs font-semibold transition disabled:opacity-60 sm:text-sm ${
+                      className={`flex items-center justify-center gap-2 rounded-2xl px-3 py-3 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm ${
                         scope === "CROSS_COLLEGE"
                           ? "bg-emerald-500 text-slate-950 shadow-glow-emerald"
                           : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
@@ -364,6 +393,22 @@ export function LobbyDashboard({
                     >
                       <Globe2 className="h-4 w-4 shrink-0" />
                       <span>Cross-College</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={scope === "OPEN_LOUNGE"}
+                      disabled={queueState === "searching"}
+                      onClick={() => setScope("OPEN_LOUNGE")}
+                      className={`flex items-center justify-center gap-2 rounded-2xl px-3 py-3 text-xs font-semibold transition disabled:opacity-60 sm:text-sm ${
+                        scope === "OPEN_LOUNGE"
+                          ? "bg-gradient-to-r from-indigo-500 to-emerald-500 text-white shadow-glow"
+                          : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
+                      }`}
+                    >
+                      <Users className="h-4 w-4 shrink-0" />
+                      <span>Open Lounge (Everyone)</span>
                     </button>
                   </div>
 
@@ -406,9 +451,13 @@ export function LobbyDashboard({
                     <span>
                       {scope === "MY_CAMPUS"
                         ? `Matching exclusively within ${profile.university_name}`
-                        : crossCollegeRegion === "CITY"
-                        ? `Matching across colleges in ${profile.city}`
-                        : "Matching with verified college students worldwide"}
+                        : scope === "CROSS_COLLEGE"
+                        ? crossCollegeRegion === "CITY"
+                          ? `Matching across colleges in ${profile.city}`
+                          : "Matching with verified college students worldwide"
+                        : isOpenGuest
+                        ? "Open Lounge — matching with everyone worldwide (verified student rooms require a college email)"
+                        : "Open Lounge — matching with everyone worldwide, including non-student guests"}
                     </span>
                     <span className="shrink-0 font-medium text-emerald-400">
                       {onlineCount} online
@@ -434,13 +483,16 @@ export function LobbyDashboard({
                             Jump into a spontaneous 1-on-1 voice chat
                           </h1>
                           <p className="mx-auto max-w-md text-sm leading-relaxed text-slate-400">
-                            Start audio-first with a verified{" "}
                             {scope === "MY_CAMPUS"
-                              ? profile.university_name
-                              : crossCollegeRegion === "CITY"
-                              ? `${profile.city} college`
-                              : "global college"}{" "}
-                            peer. Chat live and swap friend requests if you click.
+                              ? `Start audio-first with a verified ${profile.university_name} peer.`
+                              : scope === "CROSS_COLLEGE"
+                              ? `Start audio-first with a verified ${
+                                  crossCollegeRegion === "CITY"
+                                    ? `${profile.city} college`
+                                    : "global college"
+                                } peer.`
+                              : "Start audio-first with anyone in the Open Lounge worldwide."}{" "}
+                            Chat live and swap friend requests if you click.
                           </p>
                         </div>
 
@@ -468,19 +520,23 @@ export function LobbyDashboard({
 
                         <div className="space-y-1.5">
                           <h2 className="text-xl font-bold text-white">
-                            Scanning for a verified peer...
+                            {scope === "OPEN_LOUNGE"
+                              ? "Scanning Open Lounge..."
+                              : "Scanning for a verified peer..."}
                           </h2>
                           <p className="mx-auto max-w-md text-xs leading-relaxed text-slate-400">
                             Searching{" "}
                             <span className="font-semibold text-slate-200">
                               {scope === "MY_CAMPUS"
                                 ? `${profile.university_name} Only`
-                                : crossCollegeRegion === "CITY"
-                                ? `Cross-College (${profile.city})`
-                                : "Cross-College (Global)"}
+                                : scope === "CROSS_COLLEGE"
+                                ? crossCollegeRegion === "CITY"
+                                  ? `Cross-College (${profile.city})`
+                                  : "Cross-College (Global)"
+                                : "Open Lounge (Everyone)"}
                             </span>
                             . Hang tight — we&apos;ll pair you automatically as
-                            soon as another student joins.
+                            soon as someone joins.
                           </p>
                         </div>
 
@@ -510,11 +566,20 @@ export function LobbyDashboard({
                         </span>
                       </div>
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
-                        <span className="inline-flex items-center gap-1">
-                          <GraduationCap className="h-3.5 w-3.5 text-indigo-400" />
-                          {profile.major_or_stream} &middot; Class of{" "}
-                          {profile.graduation_year}
-                        </span>
+                        {isVerifiedStudent && profile.major_or_stream ? (
+                          <span className="inline-flex items-center gap-1">
+                            <GraduationCap className="h-3.5 w-3.5 text-indigo-400" />
+                            {profile.major_or_stream}
+                            {profile.graduation_year
+                              ? ` · Class of ${profile.graduation_year}`
+                              : ""}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-indigo-300">
+                            <Globe2 className="h-3.5 w-3.5" />
+                            Open Lounge Member
+                          </span>
+                        )}
                         <span className="inline-flex items-center gap-1">
                           <MapPin className="h-3.5 w-3.5 text-emerald-400" />
                           {profile.city}, {profile.country}
@@ -572,7 +637,11 @@ export function LobbyDashboard({
                 </p>
                 <p className="text-xs text-slate-400">
                   Incoming {directCall.callType.toLowerCase()} call &bull;{" "}
-                  {directCall.peer.university_name}
+                  {directCall.peer.is_verified &&
+                  directCall.peer.account_type !== "OPEN_GUEST" &&
+                  directCall.peer.university_name
+                    ? directCall.peer.university_name
+                    : "Open Lounge"}
                 </p>
                 <div className="mt-3 flex gap-2">
                   <button

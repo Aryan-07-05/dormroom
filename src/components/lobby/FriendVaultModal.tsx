@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   Camera,
   CameraOff,
+  Globe2,
   ImagePlus,
   Loader2,
   Lock,
@@ -230,7 +231,9 @@ export function FriendVaultModal({
     id: peer.id,
     full_name: peer.full_name,
     username: peer.username,
+    account_type: peer.account_type,
     university_name: peer.university_name,
+    is_verified: peer.is_verified,
   };
 
   const handleCloseModal = () => {
@@ -386,10 +389,19 @@ export function FriendVaultModal({
               >
                 {peer.full_name}
               </h2>
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                <ShieldCheck className="h-3 w-3" />
-                {peer.university_name}
-              </span>
+              {peer.is_verified &&
+              peer.account_type !== "OPEN_GUEST" &&
+              peer.university_name ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                  <ShieldCheck className="h-3 w-3" />
+                  {peer.university_name}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-300">
+                  <Globe2 className="h-3 w-3" />
+                  Open Lounge
+                </span>
+              )}
             </div>
             <p className="mt-0.5 text-xs text-slate-400">
               @{peer.username} &middot;{" "}

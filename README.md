@@ -12,8 +12,10 @@ A modern, mobile-first Next.js (App Router) + TypeScript + Tailwind CSS web appl
    - `verifyStudentDomain(email)` helper in [`src/lib/verify-student-domain.ts`](./src/lib/verify-student-domain.ts).
    - Supabase Email OTP (`signInWithOtp`, 6-digit `verifyOtp`, and `/auth/callback` magic-link exchange).
    - **"My college doesn't issue student emails"** fallback modal with client-side Student ID preview and `/pending-verification` (`is_verified = false`).
-2. **Student Onboarding (`/onboarding`):**
-   - Collects Full Name, Username, Auto-detected University Name, City, Country, Major/Stream (`major_or_stream`), Graduation Year, up to 5 Interest tags, and Vibe Intent (`Friends & Hangouts`, `Study & Projects`, `Open to Dating`), saving to `profiles` with `is_verified = true`.
+   - **"Continue without a student ID (Open Lounge)"** option for `OPEN_GUEST` accounts (`account_type = 'OPEN_GUEST'`, `is_verified = false`) to access the Open Lounge without spoofing verified college status.
+2. **Onboarding (`/onboarding`):**
+   - Verified students provide Full Name, Username, Auto-detected University Name, City, Country, Major/Stream (`major_or_stream`), Graduation Year, up to 5 Interest tags, and Vibe Intent (`Friends & Hangouts`, `Study & Projects`, `Open to Dating`), saving with `is_verified = true` and `account_type = 'STUDENT'`.
+   - `OPEN_GUEST` users complete a lightweight card (Full Name, Username, City, Country, Interests, Vibe Intent) with `is_verified = false` and `account_type = 'OPEN_GUEST'`.
 3. **Protected Main Lobby (`/lobby`):**
    - Protected by [`src/middleware.ts`](./src/middleware.ts).
 
@@ -22,7 +24,7 @@ A modern, mobile-first Next.js (App Router) + TypeScript + Tailwind CSS web appl
    - Ready for independent deployment on Render or Koyeb free tiers while Next.js runs on Vercel.
    - `GET /health` endpoint returning `{ status: "ok", onlineCount }` for uptime pingers.
    - Socket.io JWT authentication middleware validating Supabase access tokens and rejecting unverified accounts.
-   - In-memory matchmaking pools for **My Campus Only** (`MY_CAMPUS`) and **Cross-College** (`CROSS_COLLEGE` with `CITY` or `GLOBAL` region filter), preventing self-matching and immediate re-matching after skips (`lastPartnerId`).
+   - In-memory matchmaking pools for **My Campus Only** (`MY_CAMPUS`), **Cross-College** (`CROSS_COLLEGE` with `CITY` or `GLOBAL` region filter), and **Open Lounge (Everyone)** (`OPEN_LOUNGE`), preventing self-matching and immediate re-matching after skips (`lastPartnerId`).
    - Live in-room `chat_message` relay, `skip_match`, `leave_room`, and real-time `send_friend_request` / `accept_friend_request` backed by Supabase `friendships`.
 2. **Live Lobby & Hangout Room UI:**
    - Typed [`useMatchmakingSocket`](./src/hooks/useMatchmakingSocket.ts) hook authenticated with the active Supabase session token.

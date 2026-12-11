@@ -60,25 +60,29 @@ export async function updateSession(request: NextRequest) {
   if (isLobbyRoute || isOnboardingRoute || pathname === "/") {
     const { data: profile } = await supabase
       .from("profiles")
-      .select("id, is_verified")
+      .select("id, is_verified, account_type")
       .eq("id", user.id)
       .maybeSingle();
+
+    const hasLobbyAccess = Boolean(
+      profile && (profile.is_verified || profile.account_type === "OPEN_GUEST")
+    );
 
     if (isLobbyRoute) {
       if (!profile) {
         return redirectWithCookies("/onboarding");
       }
-      if (!profile.is_verified) {
+      if (!hasLobbyAccess) {
         return redirectWithCookies("/");
       }
       return supabaseResponse;
     }
 
     if (isOnboardingRoute) {
-      if (profile?.is_verified) {
+      if (hasLobbyAccess) {
         return redirectWithCookies("/lobby");
       }
-      if (profile && !profile.is_verified) {
+      if (profile && !hasLobbyAccess) {
         return redirectWithCookies("/pending-verification");
       }
       return supabaseResponse;
@@ -88,7 +92,7 @@ export async function updateSession(request: NextRequest) {
       if (!profile) {
         return redirectWithCookies("/onboarding");
       }
-      if (profile.is_verified) {
+      if (hasLobbyAccess) {
         return redirectWithCookies("/lobby");
       }
     }

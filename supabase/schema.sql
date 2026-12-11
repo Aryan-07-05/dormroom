@@ -9,12 +9,14 @@ create table if not exists public.profiles (
   email text,
   full_name text not null,
   username text not null unique,
-  university_name text not null,
+  account_type text not null default 'STUDENT'
+    check (account_type in ('STUDENT', 'OPEN_GUEST')),
+  university_name text,
   university_domain text,
   city text not null,
   country text not null,
-  major_or_stream text not null,
-  graduation_year integer not null check (graduation_year >= 2020 and graduation_year <= 2036),
+  major_or_stream text,
+  graduation_year integer check (graduation_year is null or (graduation_year >= 2020 and graduation_year <= 2036)),
   interests text[] not null default '{}',
   vibe_intent text not null default 'Friends & Hangouts'
     check (vibe_intent in ('Friends & Hangouts', 'Study & Projects', 'Open to Dating')),
@@ -43,6 +45,29 @@ begin
     alter table public.profiles rename column major to major_or_stream;
   end if;
 end $$;
+
+-- Idempotent upgrade for Open Lounge (`OPEN_GUEST`) accounts
+alter table public.profiles
+  add column if not exists account_type text not null default 'STUDENT';
+
+do $$
+begin
+  if exists (
+    select 1 from pg_constraint where conname = 'profiles_account_type_check'
+  ) then
+    alter table public.profiles drop constraint profiles_account_type_check;
+  end if;
+  alter table public.profiles
+    add constraint profiles_account_type_check
+    check (account_type in ('STUDENT', 'OPEN_GUEST'));
+
+  alter table public.profiles
+    alter column university_name drop not null,
+    alter column major_or_stream drop not null,
+    alter column graduation_year drop not null;
+end $$;
+
+create index if not exists profiles_account_type_idx on public.profiles (account_type);
 
 create index if not exists profiles_university_idx on public.profiles (university_name);
 create index if not exists profiles_verified_idx on public.profiles (is_verified);
@@ -98,7 +123,7 @@ create trigger set_profiles_updated_at
 alter table public.profiles enable row level security;
 alter table public.friendships enable row level security;
 
--- Helper function to check verified status without recursive RLS evaluation
+-- Helper functions to check verified/open-lounge lobby access without recursive RLS evaluation
 create or replace function public.is_verified_student()
 returns boolean
 language sql
@@ -114,6 +139,21 @@ as $$
   );
 $$;
 
+create or replace function public.has_lobby_access()
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = auth.uid()
+      and (is_verified = true or account_type = 'OPEN_GUEST')
+  );
+$$;
+
 -- Profiles policies
 drop policy if exists "Verified students can view verified profiles or own profile" on public.profiles;
 create policy "Verified students can view verified profiles or own profile"
@@ -122,7 +162,10 @@ create policy "Verified students can view verified profiles or own profile"
   to authenticated
   using (
     auth.uid() = id
-    or (is_verified = true and public.is_verified_student())
+    or (
+      public.has_lobby_access()
+      and (is_verified = true or account_type = 'OPEN_GUEST')
+    )
   );
 
 drop policy if exists "Users can insert their own profile" on public.profiles;
@@ -155,7 +198,7 @@ create policy "Verified users can send friend requests"
   to authenticated
   with check (
     auth.uid() = requester_id
-    and public.is_verified_student()
+    and public.has_lobby_access()
   );
 
 drop policy if exists "Addressees can accept or decline requests" on public.friendships;
@@ -187,7 +230,7 @@ create policy "Verified users can submit reports"
   to authenticated
   with check (
     auth.uid() = reporter_id
-    and public.is_verified_student()
+    and public.has_lobby_access()
   );
 
 drop policy if exists "Users can view their own submitted reports" on public.reports;
