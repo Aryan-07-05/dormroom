@@ -1,254 +1,392 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Calendar,
   CalendarDays,
   Check,
   Clock,
-  Coffee,
   Film,
-  Flame,
-  Laptop,
+  Gamepad2,
+  Loader2,
   MapPin,
   Mic2,
+  Plus,
   Sparkles,
-  Trophy,
+  Trash2,
   Users,
+  X,
 } from "lucide-react";
 import { DormRoomHeader } from "@/components/layout/DormRoomHeader";
-import type { Profile } from "@/types/database";
+import { createClient } from "@/lib/supabase/client";
+import type { CampusEventRecord, Profile } from "@/types/database";
 
 type EventFilter = "Today" | "This Week" | "My RSVPs" | "Calendar";
 
-interface CampusEventItem {
-  id: string;
-  title: string;
-  category: "Social" | "Movie" | "Study" | "Music";
-  filterBucket: "Today" | "This Week";
-  dateBadge: string;
-  timeLabel: string;
-  location: string;
-  host: string;
-  description: string;
-  attending: number;
-  capacity: number;
-  accentGradient: string;
-  badgeColor: string;
-  attendees: { initials: string; color: string }[];
-  icon: "film" | "laptop" | "users" | "mic" | "coffee";
-}
-
-const INITIAL_EVENTS: CampusEventItem[] = [
-  {
-    id: "evt-movie-night",
-    title: "Dorm Movie Night",
-    category: "Movie",
-    filterBucket: "Today",
-    dateBadge: "Tonight",
-    timeLabel: "9:30 PM",
-    location: "North Quad Amphitheater",
-    host: "Film & Media Club",
-    description:
-      "Outdoor projector screening of Everything Everywhere All at Once with warm kettle corn and cozy blankets.",
-    attending: 96,
-    capacity: 140,
-    accentGradient: "from-indigo-600/35 via-violet-600/25 to-slate-900/80",
-    badgeColor: "border-indigo-400/30 bg-indigo-500/15 text-indigo-200",
-    attendees: [
-      { initials: "MK", color: "bg-indigo-500/35 text-indigo-100" },
-      { initials: "SR", color: "bg-violet-500/35 text-violet-100" },
-      { initials: "AL", color: "bg-emerald-500/35 text-emerald-100" },
-      { initials: "DJ", color: "bg-sky-500/35 text-sky-100" },
-    ],
-    icon: "film",
-  },
-  {
-    id: "evt-cs-study-jam",
-    title: "CS Study Jam",
-    category: "Study",
-    filterBucket: "Today",
-    dateBadge: "Today",
-    timeLabel: "6:00 PM",
-    location: "Engineering Hall 204 & Audio Room",
-    host: "ACM Peer Mentors",
-    description:
-      "Graph algorithms whiteboard sprint, midterm prep sheets, and pair-debugging help before Friday's problem set.",
-    attending: 64,
-    capacity: 80,
-    accentGradient: "from-emerald-600/30 via-teal-600/20 to-slate-900/80",
-    badgeColor: "border-emerald-400/30 bg-emerald-500/15 text-emerald-200",
-    attendees: [
-      { initials: "AR", color: "bg-emerald-500/35 text-emerald-100" },
-      { initials: "KN", color: "bg-indigo-500/35 text-indigo-100" },
-      { initials: "ZP", color: "bg-cyan-500/35 text-cyan-100" },
-      { initials: "TW", color: "bg-violet-500/35 text-violet-100" },
-    ],
-    icon: "laptop",
-  },
-  {
-    id: "evt-welcome-mixer",
-    title: "Campus Welcome Mixer",
-    category: "Social",
-    filterBucket: "This Week",
-    dateBadge: "Thu, Oct 24",
-    timeLabel: "7:00 PM",
-    location: "Student Union Rooftop",
-    host: "DormRoom Ambassadors",
-    description:
-      "Speed-friending circles across majors, iced matcha bar, and live campus club booths to meet new faces.",
-    attending: 142,
-    capacity: 200,
-    accentGradient: "from-purple-600/35 via-fuchsia-600/20 to-slate-900/80",
-    badgeColor: "border-purple-400/30 bg-purple-500/15 text-purple-200",
-    attendees: [
-      { initials: "EP", color: "bg-purple-500/35 text-purple-100" },
-      { initials: "RG", color: "bg-pink-500/35 text-pink-100" },
-      { initials: "BH", color: "bg-indigo-500/35 text-indigo-100" },
-      { initials: "NK", color: "bg-emerald-500/35 text-emerald-100" },
-    ],
-    icon: "users",
-  },
-  {
-    id: "evt-open-mic",
-    title: "Dorm Room Open Mic",
-    category: "Music",
-    filterBucket: "This Week",
-    dateBadge: "Fri, Oct 25",
-    timeLabel: "8:30 PM",
-    location: "West Hall Basement Cafe",
-    host: "Indie Acoustics Collective",
-    description:
-      "Unplugged guitar sets, poetry slams, synth loops, and warm pour-over coffee in a candlelit lounge.",
-    attending: 78,
-    capacity: 110,
-    accentGradient: "from-amber-500/25 via-rose-500/20 to-slate-900/80",
-    badgeColor: "border-amber-400/30 bg-amber-500/15 text-amber-200",
-    attendees: [
-      { initials: "JL", color: "bg-amber-500/35 text-amber-100" },
-      { initials: "VC", color: "bg-rose-500/35 text-rose-100" },
-      { initials: "OM", color: "bg-violet-500/35 text-violet-100" },
-      { initials: "PR", color: "bg-indigo-500/35 text-indigo-100" },
-    ],
-    icon: "mic",
-  },
-];
-
-const CALENDAR_SLOTS = [
-  {
-    day: "Today",
-    date: "Tue",
-    items: [
-      { time: "6:00 PM", title: "CS Study Jam", spot: "Eng Hall 204", tone: "emerald" },
-      { time: "8:00 PM", title: "West Hall Trivia", spot: "West Hall Commons", tone: "violet" },
-      { time: "9:30 PM", title: "Dorm Movie Night", spot: "North Quad", tone: "indigo" },
-    ],
-  },
-  {
-    day: "Tomorrow",
-    date: "Wed",
-    items: [
-      { time: "5:30 PM", title: "Sunset Run Club", spot: "Track Pavilion", tone: "emerald" },
-      { time: "8:00 PM", title: "Founder Fireside Chat", spot: "Innovation Loft", tone: "indigo" },
-    ],
-  },
-  {
-    day: "Thursday",
-    date: "Thu",
-    items: [
-      { time: "7:00 PM", title: "Campus Welcome Mixer", spot: "Union Rooftop", tone: "violet" },
-    ],
-  },
-  {
-    day: "Friday",
-    date: "Fri",
-    items: [
-      { time: "8:30 PM", title: "Dorm Room Open Mic", spot: "West Hall Cafe", tone: "amber" },
-    ],
-  },
-];
+const EVENT_CATEGORIES = ["Social", "Study", "Music", "Movie", "Gaming"] as const;
 
 interface EventsHubProps {
   profile: Profile;
+  initialEvents: CampusEventRecord[];
   initialOnlineCount: number;
   pendingFriendCount: number;
 }
 
+function getInitials(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return (parts[0] ?? "ST").slice(0, 2).toUpperCase();
+}
+
+function formatCountdownFromNow(targetIso: string, nowMs: number): string {
+  const diffMs = Date.parse(targetIso) - nowMs;
+  if (Number.isNaN(diffMs)) return "";
+  if (diffMs <= 0) return "Live / Started";
+
+  const totalSeconds = Math.floor(diffMs / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  if (days > 0) {
+    return `${days}d ${String(hours).padStart(2, "0")}h ${String(minutes).padStart(2, "0")}m`;
+  }
+  return `${String(hours).padStart(2, "0")}h : ${String(minutes).padStart(2, "0")}m : ${String(seconds).padStart(2, "0")}s`;
+}
+
+function formatEventDateBadge(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const isToday =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  if (isToday) return "Today";
+  return d.toLocaleDateString([], {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function formatEventTimeLabel(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function getCategoryIcon(category: string) {
+  switch (category.toLowerCase()) {
+    case "movie":
+      return <Film className="h-5 w-5 text-indigo-200" />;
+    case "music":
+      return <Mic2 className="h-5 w-5 text-violet-200" />;
+    case "gaming":
+      return <Gamepad2 className="h-5 w-5 text-purple-200" />;
+    case "study":
+      return <Sparkles className="h-5 w-5 text-emerald-200" />;
+    default:
+      return <Users className="h-5 w-5 text-indigo-200" />;
+  }
+}
+
 export function EventsHub({
   profile,
+  initialEvents,
   initialOnlineCount,
   pendingFriendCount,
 }: EventsHubProps) {
+  const supabase = useMemo(() => createClient(), []);
+  const isAdmin = profile.role === "ADMIN";
+
+  const [events, setEvents] = useState<CampusEventRecord[]>(initialEvents);
   const [activeFilter, setActiveFilter] = useState<EventFilter>("Today");
-  const [rsvpIds, setRsvpIds] = useState<Record<string, boolean>>({
-    "evt-cs-study-jam": true,
-  });
-  const [heroJoined, setHeroJoined] = useState(false);
-  const [countdownSec, setCountdownSec] = useState(2 * 3600 + 14 * 60 + 38);
-  const [toastNotice, setToastNotice] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [busyRsvpId, setBusyRsvpId] = useState<string | null>(null);
+  const [busyDeleteId, setBusyDeleteId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Admin Create Event Modal state
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [hostLabel, setHostLabel] = useState("");
+  const [description, setDescription] = useState("");
+  const [location, setLocation] = useState("");
+  const [category, setCategory] = useState<string>("Social");
+  const [startsAt, setStartsAt] = useState("");
+  const [maxSpots, setMaxSpots] = useState("");
+  const [isCreating, setIsCreating] = useState(false);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setCountdownSec((prev) => (prev > 0 ? prev - 1 : 0));
+      setNowMs(Date.now());
     }, 1000);
     return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
-    if (!toastNotice) return;
-    const t = window.setTimeout(() => setToastNotice(null), 3200);
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(null), 3200);
     return () => window.clearTimeout(t);
-  }, [toastNotice]);
+  }, [notice]);
 
-  const formattedCountdown = useMemo(() => {
-    const h = Math.floor(countdownSec / 3600);
-    const m = Math.floor((countdownSec % 3600) / 60);
-    const s = countdownSec % 60;
-    return `${String(h).padStart(2, "0")}h : ${String(m).padStart(2, "0")}m : ${String(s).padStart(2, "0")}s`;
-  }, [countdownSec]);
+  const myRsvpCount = useMemo(
+    () => events.filter((ev) => ev.has_rsvped).length,
+    [events]
+  );
 
   const filteredEvents = useMemo(() => {
+    const now = new Date(nowMs);
+    const startOfToday = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate()
+    ).getTime();
+    const endOfToday = startOfToday + 24 * 60 * 60 * 1000;
+    const endOfWeek = startOfToday + 7 * 24 * 60 * 60 * 1000;
+
     if (activeFilter === "Today") {
-      return INITIAL_EVENTS.filter((e) => e.filterBucket === "Today");
+      return events.filter((ev) => {
+        const ts = Date.parse(ev.starts_at);
+        return !Number.isNaN(ts) && ts >= startOfToday && ts < endOfToday;
+      });
     }
+
     if (activeFilter === "This Week") {
-      return INITIAL_EVENTS;
+      return events.filter((ev) => {
+        const ts = Date.parse(ev.starts_at);
+        return !Number.isNaN(ts) && ts >= startOfToday && ts <= endOfWeek;
+      });
     }
+
     if (activeFilter === "My RSVPs") {
-      return INITIAL_EVENTS.filter((e) => Boolean(rsvpIds[e.id]));
+      return events.filter((ev) => ev.has_rsvped);
     }
-    return INITIAL_EVENTS;
-  }, [activeFilter, rsvpIds]);
 
-  const toggleRsvp = (evt: CampusEventItem) => {
-    setRsvpIds((prev) => {
-      const nextValue = !prev[evt.id];
-      setToastNotice(
-        nextValue
-          ? `RSVP confirmed for ${evt.title} (${evt.timeLabel}).`
-          : `Removed RSVP for ${evt.title}.`,
+    return events;
+  }, [activeFilter, events, nowMs]);
+
+  // Featured hero event: strictly the next real upcoming event matching the active view
+  const featuredEvent = useMemo(() => {
+    if (filteredEvents.length === 0) return null;
+    const upcoming = filteredEvents.find(
+      (ev) => Date.parse(ev.starts_at) >= nowMs
+    );
+    return upcoming ?? filteredEvents[0];
+  }, [filteredEvents, nowMs]);
+
+  const calendarGroups = useMemo(() => {
+    const map = new Map<string, CampusEventRecord[]>();
+    for (const ev of filteredEvents) {
+      const d = new Date(ev.starts_at);
+      const key = Number.isNaN(d.getTime())
+        ? "Scheduled"
+        : d.toLocaleDateString([], {
+            weekday: "long",
+            month: "short",
+            day: "numeric",
+          });
+      const list = map.get(key) ?? [];
+      list.push(ev);
+      map.set(key, list);
+    }
+    return Array.from(map.entries());
+  }, [filteredEvents]);
+
+  const handleToggleRsvp = async (ev: CampusEventRecord) => {
+    setErrorMsg(null);
+    setBusyRsvpId(ev.id);
+
+    try {
+      if (ev.has_rsvped) {
+        const { error } = await supabase
+          .from("event_rsvps")
+          .delete()
+          .eq("event_id", ev.id)
+          .eq("user_id", profile.id);
+
+        if (error) {
+          setErrorMsg(error.message);
+          return;
+        }
+
+        setEvents((prev) =>
+          prev.map((item) =>
+            item.id !== ev.id
+              ? item
+              : {
+                  ...item,
+                  has_rsvped: false,
+                  attendees: item.attendees.filter(
+                    (a) => a.user_id !== profile.id
+                  ),
+                }
+          )
+        );
+        setNotice(`Removed RSVP for ${ev.title}.`);
+      } else {
+        if (
+          ev.max_spots !== null &&
+          ev.attendees.length >= ev.max_spots
+        ) {
+          setErrorMsg("This event has reached its capacity.");
+          return;
+        }
+
+        const { error } = await supabase.from("event_rsvps").insert({
+          event_id: ev.id,
+          user_id: profile.id,
+        });
+
+        if (error) {
+          setErrorMsg(error.message);
+          return;
+        }
+
+        setEvents((prev) =>
+          prev.map((item) => {
+            if (item.id !== ev.id) return item;
+            if (item.attendees.some((a) => a.user_id === profile.id)) {
+              return { ...item, has_rsvped: true };
+            }
+            return {
+              ...item,
+              has_rsvped: true,
+              attendees: [
+                ...item.attendees,
+                {
+                  user_id: profile.id,
+                  full_name: profile.full_name,
+                  created_at: new Date().toISOString(),
+                },
+              ],
+            };
+          })
+        );
+        setNotice(`RSVP confirmed for ${ev.title}.`);
+      }
+    } finally {
+      setBusyRsvpId(null);
+    }
+  };
+
+  const handleCreateEvent = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    setErrorMsg(null);
+
+    const trimmedTitle = title.trim();
+    if (trimmedTitle.length < 2) {
+      setErrorMsg("Event title must be at least 2 characters.");
+      return;
+    }
+
+    if (!startsAt) {
+      setErrorMsg("Please select a start date and time.");
+      return;
+    }
+
+    const parsedStartsAt = new Date(startsAt);
+    if (Number.isNaN(parsedStartsAt.getTime())) {
+      setErrorMsg("Invalid start date/time.");
+      return;
+    }
+
+    let parsedMaxSpots: number | null = null;
+    if (maxSpots.trim()) {
+      const n = Number.parseInt(maxSpots.trim(), 10);
+      if (!Number.isFinite(n) || n <= 0) {
+        setErrorMsg("Max spots must be a positive whole number.");
+        return;
+      }
+      parsedMaxSpots = n;
+    }
+
+    setIsCreating(true);
+    try {
+      const { data, error } = await supabase
+        .from("campus_events")
+        .insert({
+          title: trimmedTitle,
+          host_label: hostLabel.trim() || null,
+          description: description.trim() || null,
+          location: location.trim() || null,
+          category: category.trim() || "Social",
+          starts_at: parsedStartsAt.toISOString(),
+          max_spots: parsedMaxSpots,
+          created_by: profile.id,
+        })
+        .select(
+          "id, title, host_label, description, location, category, starts_at, max_spots, created_by, created_at"
+        )
+        .single();
+
+      if (error || !data) {
+        setErrorMsg(error?.message || "Could not create event.");
+        return;
+      }
+
+      const created: CampusEventRecord = {
+        id: data.id as string,
+        title: data.title as string,
+        host_label: (data.host_label as string | null) ?? null,
+        description: (data.description as string | null) ?? null,
+        location: (data.location as string | null) ?? null,
+        category: (data.category as string) || "Social",
+        starts_at: data.starts_at as string,
+        max_spots:
+          typeof data.max_spots === "number" ? data.max_spots : null,
+        created_by: (data.created_by as string | null) ?? profile.id,
+        created_at: data.created_at as string,
+        attendees: [],
+        has_rsvped: false,
+      };
+
+      setEvents((prev) =>
+        [...prev, created].sort(
+          (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)
+        )
       );
-      return { ...prev, [evt.id]: nextValue };
-    });
-  };
-
-  const renderEventIcon = (icon: CampusEventItem["icon"]) => {
-    switch (icon) {
-      case "film":
-        return <Film className="h-6 w-6 text-indigo-200" />;
-      case "laptop":
-        return <Laptop className="h-6 w-6 text-emerald-200" />;
-      case "users":
-        return <Users className="h-6 w-6 text-purple-200" />;
-      case "mic":
-        return <Mic2 className="h-6 w-6 text-amber-200" />;
-      default:
-        return <Coffee className="h-6 w-6 text-indigo-200" />;
+      setTitle("");
+      setHostLabel("");
+      setDescription("");
+      setLocation("");
+      setCategory("Social");
+      setStartsAt("");
+      setMaxSpots("");
+      setIsCreateOpen(false);
+      setNotice(`Created "${created.title}".`);
+    } finally {
+      setIsCreating(false);
     }
   };
 
-  const rsvpTotal =
-    Object.values(rsvpIds).filter(Boolean).length + (heroJoined ? 1 : 0);
+  const handleDeleteEvent = async (eventId: string) => {
+    if (!isAdmin) return;
+    setErrorMsg(null);
+    setBusyDeleteId(eventId);
+    try {
+      const { error } = await supabase
+        .from("campus_events")
+        .delete()
+        .eq("id", eventId);
+
+      if (error) {
+        setErrorMsg(error.message);
+        return;
+      }
+
+      setEvents((prev) => prev.filter((item) => item.id !== eventId));
+      setNotice("Event deleted.");
+    } finally {
+      setBusyDeleteId(null);
+    }
+  };
 
   return (
     <div className="bg-campus-grid flex min-h-screen flex-col text-slate-100">
@@ -260,367 +398,565 @@ export function EventsHub({
       />
 
       <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-6 px-4 py-6 sm:px-6">
-        {toastNotice && (
-          <div className="glass-panel flex items-center justify-between rounded-2xl border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-emerald-200 shadow-glow-emerald">
-            <span className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-emerald-400" />
-              {toastNotice}
-            </span>
+        {(notice || errorMsg) && (
+          <div
+            className={`flex items-center justify-between rounded-2xl border px-4 py-2.5 text-xs font-medium ${
+              errorMsg
+                ? "border-rose-500/35 bg-rose-500/10 text-rose-200"
+                : "border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
+            }`}
+          >
+            <span>{errorMsg || notice}</span>
             <button
               type="button"
-              onClick={() => setToastNotice(null)}
-              className="text-emerald-300 hover:text-white"
+              onClick={() => {
+                setNotice(null);
+                setErrorMsg(null);
+              }}
+              className="opacity-75 hover:opacity-100"
             >
               Dismiss
             </button>
           </div>
         )}
 
-        {/* Top Page Title + Hero Featured Event */}
-        <section className="glass-panel-strong relative overflow-hidden rounded-[2rem] border border-white/10 p-6 sm:p-8 shadow-card">
-          {/* Ambient Blurred Backdrop */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-violet-600/25 blur-3xl"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-24 left-10 h-72 w-72 rounded-full bg-indigo-600/20 blur-3xl"
-          />
-
-          <div className="relative z-10 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
-            <div className="space-y-4 lg:col-span-7">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/35 bg-violet-500/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-violet-200 shadow-glow-violet">
-                  <Flame className="h-3.5 w-3.5 text-violet-300" />
-                  Featured Campus Event
-                </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-                  {184 + (heroJoined ? 1 : 0)} attending
-                </span>
-              </div>
-
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-white sm:text-4xl">
-                  Tonight: West Hall Trivia at 8:00 PM
-                </h1>
-                <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-300">
-                  Team up in tables of 4 across DormRoom voice squads for pop
-                  culture, campus lore, and rapid-fire CS trivia. Top 3 squads
-                  unlock the Trivia Champion profile badge.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <div className="inline-flex items-center gap-2 rounded-2xl border border-white/10 bg-black/35 px-4 py-2.5 backdrop-blur-md">
-                  <Clock className="h-4 w-4 text-indigo-400" />
-                  <span className="text-xs text-slate-400">Starts in</span>
-                  <span className="font-mono text-sm font-bold text-white">
-                    {formattedCountdown}
-                  </span>
-                </div>
-
-                <div className="inline-flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs text-slate-300">
-                  <MapPin className="h-4 w-4 text-violet-400" />
-                  West Hall Commons & Live Room
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHeroJoined((prev) => {
-                      const next = !prev;
-                      setToastNotice(
-                        next
-                          ? "Spot locked for Tonight: West Hall Trivia at 8:00 PM!"
-                          : "Left the West Hall Trivia roster.",
-                      );
-                      return next;
-                    });
-                  }}
-                  className={`inline-flex items-center gap-2 rounded-2xl px-6 py-3 text-sm font-bold transition-all duration-200 ${
-                    heroJoined
-                      ? "border border-emerald-400/40 bg-emerald-500/20 text-emerald-200 shadow-glow-emerald"
-                      : "uiverse-glow-btn text-white"
-                  }`}
-                >
-                  {heroJoined ? (
-                    <>
-                      <Check className="h-4 w-4" />
-                      Joined Trivia Roster
-                    </>
-                  ) : (
-                    <>
-                      <Trophy className="h-4 w-4" />
-                      Join Trivia
-                    </>
-                  )}
-                </button>
-
-                <span className="text-xs text-slate-400">
-                  {rsvpTotal} upcoming event{rsvpTotal === 1 ? "" : "s"} in your
-                  RSVPs
-                </span>
-              </div>
-            </div>
-
-            {/* Right Hero Photo / Atmospheric Preview */}
-            <div className="lg:col-span-5">
-              <div className="relative overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-br from-indigo-900/60 via-[#1b1640] to-violet-900/50 p-5 shadow-glow">
-                <div className="flex items-center justify-between text-xs text-slate-300">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-black/40 px-3 py-1 font-semibold text-white backdrop-blur-md">
-                    <Trophy className="h-3.5 w-3.5 text-amber-300" />
-                    Grand Prize: 3x Pizza & Badge
-                  </span>
-                  <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
-                    Open Lobby
-                  </span>
-                </div>
-
-                <div className="my-6 grid grid-cols-3 gap-3">
-                  <div className="rounded-2xl border border-white/10 bg-white/5 p-3 text-center backdrop-blur-md">
-                    <p className="text-lg font-bold text-white">6</p>
-                    <p className="text-[11px] text-slate-400">Rounds</p>
-                  </div>
-                  <div className="rounded-2xl border border-white/10 bg-white/5 p-3 text-center backdrop-blur-md">
-                    <p className="text-lg font-bold text-violet-300">42</p>
-                    <p className="text-[11px] text-slate-400">Squads</p>
-                  </div>
-                  <div className="rounded-2xl border border-white/10 bg-white/5 p-3 text-center backdrop-blur-md">
-                    <p className="text-lg font-bold text-emerald-300">
-                      {184 + (heroJoined ? 1 : 0)}
-                    </p>
-                    <p className="text-[11px] text-slate-400">Attending</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-black/35 px-4 py-3">
-                  <div className="flex -space-x-2">
-                    {["AR", "MY", "LK", "ZT", "JP"].map((tag, idx) => (
-                      <div
-                        key={tag}
-                        className={`flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#16142C] text-[10px] font-bold text-white ${
-                          [
-                            "bg-indigo-500",
-                            "bg-violet-500",
-                            "bg-emerald-500",
-                            "bg-sky-500",
-                            "bg-rose-500",
-                          ][idx]
-                        }`}
-                      >
-                        {tag}
-                      </div>
-                    ))}
-                  </div>
-                  <span className="text-xs font-medium text-slate-300">
-                    +179 students from {profile.university_name}
-                  </span>
-                </div>
-              </div>
-            </div>
+        {/* Top Header + Filters Bar */}
+        <section className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-white">
+              Campus Events
+            </h1>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Upcoming hangouts and sessions hosted on DormRoom.
+            </p>
           </div>
-        </section>
 
-        {/* Filters Bar */}
-        <section className="flex flex-wrap items-center justify-between gap-3">
-          <div className="glass-panel inline-flex flex-wrap items-center gap-1.5 rounded-2xl p-1.5">
-            {(["Today", "This Week", "My RSVPs", "Calendar"] as EventFilter[]).map(
-              (tab) => {
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-white/[0.07] bg-[#131126]/80 p-1 backdrop-blur-xl">
+              {(
+                ["Today", "This Week", "My RSVPs", "Calendar"] as EventFilter[]
+              ).map((tab) => {
                 const isActive = activeFilter === tab;
                 return (
                   <button
                     key={tab}
                     type="button"
                     onClick={() => setActiveFilter(tab)}
-                    className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
+                    className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
                       isActive
                         ? "bg-gradient-to-r from-indigo-500 to-violet-600 text-white shadow-glow"
-                        : "text-slate-300 hover:bg-white/5 hover:text-white"
+                        : "text-slate-300 hover:bg-white/[0.05] hover:text-white"
                     }`}
                   >
-                    {tab === "Calendar" && <CalendarDays className="h-3.5 w-3.5" />}
-                    {tab}
+                    {tab === "Calendar" && (
+                      <CalendarDays className="h-3.5 w-3.5" />
+                    )}
+                    <span>{tab}</span>
                     {tab === "My RSVPs" && (
                       <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[10px]">
-                        {Object.values(rsvpIds).filter(Boolean).length}
+                        {myRsvpCount}
                       </span>
                     )}
                   </button>
                 );
-              },
-            )}
-          </div>
+              })}
+            </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <Calendar className="h-4 w-4 text-indigo-400" />
-            <span>Showing campus happenings for</span>
-            <span className="font-semibold text-white">
-              {profile.university_name}
-            </span>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setIsCreateOpen(true)}
+                className="uiverse-glow-btn inline-flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-indigo-500 to-violet-500 px-4 py-2.5 text-xs font-bold text-white"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>+ Create Event</span>
+              </button>
+            )}
           </div>
         </section>
 
-        {/* Calendar Schedule View OR Event Cards Grid */}
-        {activeFilter === "Calendar" ? (
-          <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-            {CALENDAR_SLOTS.map((slot) => (
-              <div
-                key={slot.day}
-                className="glass-panel uiverse-card-hover flex flex-col gap-3 rounded-3xl p-5"
-              >
-                <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                  <div>
-                    <p className="text-sm font-bold text-white">{slot.day}</p>
-                    <p className="text-xs text-slate-400">Campus Schedule</p>
-                  </div>
-                  <span className="rounded-xl border border-indigo-400/25 bg-indigo-500/15 px-2.5 py-1 text-xs font-bold text-indigo-200">
-                    {slot.date}
-                  </span>
-                </div>
-
-                <div className="space-y-2.5">
-                  {slot.items.map((item) => (
-                    <div
-                      key={item.title}
-                      className="rounded-2xl border border-white/10 bg-white/[0.03] p-3"
-                    >
-                      <p className="text-[11px] font-bold text-indigo-300">
-                        {item.time}
-                      </p>
-                      <p className="mt-0.5 text-sm font-semibold text-white">
-                        {item.title}
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-400">{item.spot}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </section>
-        ) : filteredEvents.length === 0 ? (
-          <section className="glass-panel flex flex-col items-center justify-center rounded-3xl p-12 text-center">
-            <Calendar className="h-10 w-10 text-indigo-400/70" />
-            <h2 className="mt-3 text-lg font-bold text-white">
-              No RSVPs in this view yet
+        {/* Empty State (Hidden Hero Banner) OR Real Featured Event + Real Grid/Calendar */}
+        {filteredEvents.length === 0 ? (
+          <section className="flex flex-1 flex-col items-center justify-center rounded-3xl border border-white/[0.07] bg-[#131126]/70 p-12 text-center backdrop-blur-xl">
+            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.04] text-violet-300">
+              <Calendar className="h-6 w-6" />
+            </div>
+            <h2 className="text-lg font-bold text-white">
+              No campus events scheduled yet
             </h2>
-            <p className="mt-1 max-w-sm text-xs text-slate-400">
-              Switch to Today or This Week to RSVP for upcoming dorm movie nights,
-              study jams, and open mic sessions.
+            <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-slate-400">
+              Check back when an admin posts an upcoming event.
             </p>
-            <button
-              type="button"
-              onClick={() => setActiveFilter("This Week")}
-              className="uiverse-glow-btn mt-4 rounded-xl px-5 py-2 text-xs font-bold text-white"
-            >
-              Browse This Week
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setIsCreateOpen(true)}
+                className="uiverse-glow-btn mt-5 inline-flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-indigo-500 to-violet-500 px-5 py-2.5 text-xs font-bold text-white"
+              >
+                <Plus className="h-4 w-4" />
+                <span>+ Create Event</span>
+              </button>
+            )}
           </section>
         ) : (
-          <section className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
-            {filteredEvents.map((evt) => {
-              const isRsvped = Boolean(rsvpIds[evt.id]);
-              const count = evt.attending + (isRsvped ? 1 : 0);
+          <>
+            {/* Featured Real Upcoming Event Hero Card */}
+            {featuredEvent && activeFilter !== "Calendar" && (
+              <section className="relative overflow-hidden rounded-[2rem] border border-white/[0.07] bg-[#131126]/85 p-6 backdrop-blur-xl sm:p-8">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-violet-600/20 blur-3xl"
+                />
 
-              return (
-                <article
-                  key={evt.id}
-                  className="glass-panel uiverse-card-hover flex flex-col justify-between overflow-hidden rounded-3xl"
-                >
-                  <div>
-                    {/* Cover Thumbnail */}
-                    <div
-                      className={`relative flex h-36 flex-col justify-between bg-gradient-to-br ${evt.accentGradient} p-4`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold backdrop-blur-md ${evt.badgeColor}`}
-                        >
-                          {evt.dateBadge} • {evt.timeLabel}
-                        </span>
-                        <span className="rounded-full bg-black/35 px-2.5 py-0.5 text-[10px] font-medium text-slate-200 backdrop-blur-md">
-                          {evt.category}
-                        </span>
-                      </div>
-
-                      <div className="flex items-end justify-between">
-                        <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/15 bg-black/35 backdrop-blur-md">
-                          {renderEventIcon(evt.icon)}
-                        </div>
-                        <span className="text-[11px] font-medium text-slate-200">
-                          {count}/{evt.capacity} spots
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Body */}
-                    <div className="space-y-2.5 p-5">
-                      <div>
-                        <h3 className="text-base font-bold text-white">
-                          {evt.title}
-                        </h3>
-                        <p className="mt-0.5 text-[11px] font-medium text-indigo-300">
-                          {evt.host}
-                        </p>
-                      </div>
-
-                      <p className="line-clamp-2 text-xs leading-relaxed text-slate-300">
-                        {evt.description}
-                      </p>
-
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                        <MapPin className="h-3.5 w-3.5 shrink-0 text-violet-400" />
-                        <span className="truncate">{evt.location}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Footer with participant faces & Uiverse RSVP */}
-                  <div className="flex items-center justify-between border-t border-white/10 px-5 py-3.5">
-                    <div className="flex items-center gap-2">
-                      <div className="flex -space-x-2">
-                        {evt.attendees.map((att) => (
-                          <div
-                            key={att.initials}
-                            className={`flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#16142C] text-[10px] font-bold ${att.color}`}
-                          >
-                            {att.initials}
-                          </div>
-                        ))}
-                      </div>
-                      <span className="text-[11px] text-slate-400">
-                        +{count - 4}
+                <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full border border-violet-400/35 bg-violet-500/15 px-3 py-1 text-[11px] font-semibold text-violet-200">
+                        {featuredEvent.category}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
+                        <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                        {featuredEvent.max_spots !== null
+                          ? `${featuredEvent.attendees.length}/${featuredEvent.max_spots} attending`
+                          : `${featuredEvent.attendees.length} attending`}
                       </span>
                     </div>
 
+                    <h2 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                      {featuredEvent.title}
+                    </h2>
+
+                    {featuredEvent.description && (
+                      <p className="max-w-2xl text-xs leading-relaxed text-slate-300 sm:text-sm">
+                        {featuredEvent.description}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-slate-300">
+                      <span className="inline-flex items-center gap-1.5 rounded-2xl border border-white/[0.08] bg-black/30 px-3.5 py-2">
+                        <Clock className="h-3.5 w-3.5 text-indigo-400" />
+                        <span className="font-mono font-semibold text-white">
+                          {formatCountdownFromNow(featuredEvent.starts_at, nowMs)}
+                        </span>
+                      </span>
+
+                      <span className="inline-flex items-center gap-1.5 rounded-2xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2">
+                        <Calendar className="h-3.5 w-3.5 text-violet-300" />
+                        {formatEventDateBadge(featuredEvent.starts_at)} &bull;{" "}
+                        {formatEventTimeLabel(featuredEvent.starts_at)}
+                      </span>
+
+                      {featuredEvent.location && (
+                        <span className="inline-flex items-center gap-1.5 rounded-2xl border border-white/[0.08] bg-white/[0.04] px-3.5 py-2">
+                          <MapPin className="h-3.5 w-3.5 text-emerald-300" />
+                          {featuredEvent.location}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col items-start gap-3 lg:items-end">
                     <button
                       type="button"
-                      onClick={() => toggleRsvp(evt)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
-                        isRsvped
+                      disabled={
+                        busyRsvpId === featuredEvent.id ||
+                        (featuredEvent.max_spots !== null &&
+                          featuredEvent.attendees.length >=
+                            featuredEvent.max_spots &&
+                          !featuredEvent.has_rsvped)
+                      }
+                      onClick={() => void handleToggleRsvp(featuredEvent)}
+                      className={`inline-flex items-center gap-2 rounded-2xl px-6 py-3 text-sm font-bold transition disabled:opacity-50 ${
+                        featuredEvent.has_rsvped
                           ? "border border-emerald-400/40 bg-emerald-500/20 text-emerald-200 shadow-glow-emerald"
-                          : "uiverse-glow-btn text-white"
+                          : "uiverse-glow-btn bg-gradient-to-r from-indigo-500 to-violet-500 text-white"
                       }`}
                     >
-                      {isRsvped ? (
-                        <>
-                          <Check className="h-3.5 w-3.5" />
-                          RSVP&apos;d
-                        </>
-                      ) : (
-                        "RSVP"
-                      )}
+                      {busyRsvpId === featuredEvent.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : featuredEvent.has_rsvped ? (
+                        <Check className="h-4 w-4" />
+                      ) : null}
+                      <span>
+                        {featuredEvent.has_rsvped ? "RSVP'd" : "RSVP"}
+                      </span>
                     </button>
+
+                    {featuredEvent.attendees.length > 0 && (
+                      <div className="flex items-center gap-2">
+                        <div className="flex -space-x-2">
+                          {featuredEvent.attendees.slice(0, 5).map((att) => (
+                            <span
+                              key={att.user_id}
+                              title={att.full_name}
+                              className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#131126] bg-indigo-500/40 text-[10px] font-bold text-white"
+                            >
+                              {getInitials(att.full_name)}
+                            </span>
+                          ))}
+                        </div>
+                        {featuredEvent.attendees.length > 5 && (
+                          <span className="text-[11px] text-slate-400">
+                            +{featuredEvent.attendees.length - 5}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
-                </article>
-              );
-            })}
-          </section>
+                </div>
+              </section>
+            )}
+
+            {/* Calendar View OR Event Cards Grid */}
+            {activeFilter === "Calendar" ? (
+              <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {calendarGroups.map(([dateHeading, items]) => (
+                  <div
+                    key={dateHeading}
+                    className="flex flex-col gap-3 rounded-3xl border border-white/[0.07] bg-[#131126]/75 p-5 backdrop-blur-xl"
+                  >
+                    <div className="border-b border-white/[0.07] pb-3">
+                      <p className="text-sm font-bold text-white">
+                        {dateHeading}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {items.length} scheduled event
+                        {items.length === 1 ? "" : "s"}
+                      </p>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {items.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-bold text-indigo-300">
+                              {formatEventTimeLabel(item.starts_at)} &bull;{" "}
+                              {item.category}
+                            </p>
+                            <p className="truncate text-sm font-semibold text-white">
+                              {item.title}
+                            </p>
+                            {item.location && (
+                              <p className="truncate text-xs text-slate-400">
+                                {item.location}
+                              </p>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={busyRsvpId === item.id}
+                            onClick={() => void handleToggleRsvp(item)}
+                            className={`shrink-0 rounded-xl px-3 py-1.5 text-[11px] font-bold transition ${
+                              item.has_rsvped
+                                ? "border border-emerald-400/40 bg-emerald-500/20 text-emerald-200"
+                                : "border border-white/10 bg-white/[0.05] text-white hover:border-violet-400/40"
+                            }`}
+                          >
+                            {item.has_rsvped ? "RSVP'd" : "RSVP"}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </section>
+            ) : (
+              <section className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                {filteredEvents.map((ev) => {
+                  const visibleAttendees = ev.attendees.slice(0, 4);
+                  const overflowCount = Math.max(
+                    0,
+                    ev.attendees.length - visibleAttendees.length
+                  );
+                  const isFull =
+                    ev.max_spots !== null &&
+                    ev.attendees.length >= ev.max_spots &&
+                    !ev.has_rsvped;
+
+                  return (
+                    <article
+                      key={ev.id}
+                      className="uiverse-card-hover flex flex-col justify-between overflow-hidden rounded-3xl border border-white/[0.07] bg-[#131126]/75 backdrop-blur-xl"
+                    >
+                      <div className="space-y-3 p-5">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="rounded-full border border-indigo-400/30 bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-200">
+                            {formatEventDateBadge(ev.starts_at)} &bull;{" "}
+                            {formatEventTimeLabel(ev.starts_at)}
+                          </span>
+
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-0.5 text-[10px] font-medium text-slate-200">
+                              {ev.category}
+                            </span>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                disabled={busyDeleteId === ev.id}
+                                onClick={() => void handleDeleteEvent(ev.id)}
+                                title="Delete event"
+                                className="rounded-lg border border-rose-500/25 bg-rose-500/10 p-1 text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-3">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04]">
+                            {getCategoryIcon(ev.category)}
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className="text-base font-bold text-white">
+                              {ev.title}
+                            </h3>
+                            {ev.host_label && (
+                              <p className="mt-0.5 text-[11px] font-medium text-indigo-300">
+                                {ev.host_label}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {ev.description && (
+                          <p className="line-clamp-2 text-xs leading-relaxed text-slate-300">
+                            {ev.description}
+                          </p>
+                        )}
+
+                        {ev.location && (
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                            <MapPin className="h-3.5 w-3.5 shrink-0 text-violet-400" />
+                            <span className="truncate">{ev.location}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-white/[0.07] px-5 py-3.5">
+                        <div className="flex items-center gap-2">
+                          {visibleAttendees.length > 0 && (
+                            <div className="flex -space-x-2">
+                              {visibleAttendees.map((att) => (
+                                <span
+                                  key={att.user_id}
+                                  title={att.full_name}
+                                  className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#131126] bg-indigo-500/40 text-[10px] font-bold text-white"
+                                >
+                                  {getInitials(att.full_name)}
+                                </span>
+                              ))}
+                              {overflowCount > 0 && (
+                                <span className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#131126] bg-white/10 text-[10px] font-semibold text-slate-300">
+                                  +{overflowCount}
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          <span className="text-[11px] text-slate-400">
+                            {ev.max_spots !== null
+                              ? `${ev.attendees.length}/${ev.max_spots} spots`
+                              : `${ev.attendees.length} attending`}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={busyRsvpId === ev.id || isFull}
+                          onClick={() => void handleToggleRsvp(ev)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition disabled:opacity-50 ${
+                            ev.has_rsvped
+                              ? "border border-emerald-400/40 bg-emerald-500/20 text-emerald-200 shadow-glow-emerald"
+                              : "uiverse-glow-btn bg-gradient-to-r from-indigo-500 to-violet-500 text-white"
+                          }`}
+                        >
+                          {busyRsvpId === ev.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : ev.has_rsvped ? (
+                            <Check className="h-3.5 w-3.5" />
+                          ) : null}
+                          <span>
+                            {isFull
+                              ? "Full"
+                              : ev.has_rsvped
+                              ? "RSVP'd"
+                              : "RSVP"}
+                          </span>
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </section>
+            )}
+          </>
         )}
       </main>
+
+      {/* Admin Create Event Modal */}
+      {isAdmin && isCreateOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Create Campus Event"
+        >
+          <div className="glass-panel-strong w-full max-w-lg rounded-3xl border border-white/[0.08] p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-white">
+                  Create Campus Event
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  Publishes directly to public.campus_events
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCreateOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                aria-label="Close modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleCreateEvent(e)} className="space-y-3.5">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-300">
+                  Title *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Event title"
+                  maxLength={120}
+                  className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-300">
+                    Starts At *
+                  </label>
+                  <input
+                    type="datetime-local"
+                    required
+                    value={startsAt}
+                    onChange={(e) => setStartsAt(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-[#141229] px-3.5 py-2 text-xs text-white focus:border-violet-400 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-300">
+                    Category
+                  </label>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-[#141229] px-3.5 py-2 text-xs text-white focus:border-violet-400 focus:outline-none"
+                  >
+                    {EVENT_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-300">
+                    Host Label (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={hostLabel}
+                    onChange={(e) => setHostLabel(e.target.value)}
+                    placeholder="Club or host name"
+                    maxLength={80}
+                    className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-300">
+                    Max Spots (Optional)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={maxSpots}
+                    onChange={(e) => setMaxSpots(e.target.value)}
+                    placeholder="Unlimited if blank"
+                    className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-300">
+                  Location (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  placeholder="Room, quad, or voice lounge"
+                  maxLength={120}
+                  className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-300">
+                  Description (Optional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="What to expect at this event..."
+                  maxLength={400}
+                  className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateOpen(false)}
+                  className="rounded-xl border border-white/10 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-white/10"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreating}
+                  className="uiverse-glow-btn inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 px-5 py-2 text-xs font-bold text-white disabled:opacity-60"
+                >
+                  {isCreating ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" />
+                  )}
+                  Publish Event
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

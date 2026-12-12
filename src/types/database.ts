@@ -220,3 +220,24 @@ export interface GroupChatMessageRecord {
     is_verified: boolean;
   } | null;
 }
+
+export interface CampusEventAttendee {
+  user_id: string;
+  full_name: string;
+  created_at: string;
+}
+
+export interface CampusEventRecord {
+  id: string;
+  title: string;
+  host_label: string | null;
+  description: string | null;
+  location: string | null;
+  category: string;
+  starts_at: string;
+  max_spots: number | null;
+  created_by: string | null;
+  created_at: string;
+  attendees: CampusEventAttendee[];
+  has_rsvped: boolean;
+}
