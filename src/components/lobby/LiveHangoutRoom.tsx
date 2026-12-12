@@ -9,6 +9,7 @@ import {
   Check,
   Clock,
   Flag,
+  Flame,
   Globe2,
   GraduationCap,
   Headphones,
@@ -19,13 +20,16 @@ import {
   Mic,
   MicOff,
   PhoneOff,
+  RefreshCw,
   Send,
   ShieldCheck,
   SkipForward,
+  Smile,
   Sparkles,
   Unlock,
   UserPlus,
   Video,
+  X,
 } from "lucide-react";
 import { useBlindVibeCall } from "@/hooks/useBlindVibeCall";
 import type {
@@ -61,6 +65,14 @@ const REPORT_REASONS = [
   "Other",
 ] as const;
 
+const MATCH_ICEBREAKERS = [
+  "If you could only eat at one campus spot for a year, which one?",
+  "What is the hardest class you survived so far?",
+  "Night owl library grind or early morning coffee person?",
+  "What side project or hobby are you obsessed with right now?",
+] as const;
+
+const QUICK_REACTIONS = ["👋", "🔥", "😂", "☕", "🎉"] as const;
 const WAVEFORM_MULTIPLIERS = [0.45, 0.75, 1, 0.85, 0.55] as const;
 
 function AudioWaveform({
@@ -77,11 +89,11 @@ function AudioWaveform({
   const barColor = muted
     ? "bg-slate-600"
     : accent === "indigo"
-    ? "bg-indigo-400"
+    ? "bg-violet-400"
     : "bg-emerald-400";
 
   return (
-    <div className="flex flex-col items-center gap-2 rounded-2xl border border-slate-800/90 bg-canvas/80 px-4 py-3">
+    <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.08] bg-black/35 px-4 py-3 backdrop-blur-md">
       <div className="flex h-8 items-end gap-1" aria-hidden="true">
         {WAVEFORM_MULTIPLIERS.map((mult, idx) => {
           const activeRatio = muted ? 0.12 : Math.max(0.18, level * mult);
@@ -125,6 +137,12 @@ export function LiveHangoutRoom({
 }: LiveHangoutRoomProps) {
   const supabase = useMemo(() => createClient(), []);
   const [draft, setDraft] = useState("");
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isReactionsOpen, setIsReactionsOpen] = useState(false);
+  const [floatingReaction, setFloatingReaction] = useState<string | null>(null);
+  const [icebreakerIdx, setIcebreakerIdx] = useState(0);
+  const [callSeconds, setCallSeconds] = useState(0);
+
   const [isReportOpen, setIsReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState<string>(REPORT_REASONS[0]);
   const [isSubmittingReport, setIsSubmittingReport] = useState(false);
@@ -159,14 +177,34 @@ export function LiveHangoutRoom({
   });
 
   useEffect(() => {
+    if (partnerLeftReason) return;
+    setCallSeconds(0);
+    const interval = setInterval(() => {
+      setCallSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [room.roomId, partnerLeftReason]);
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length]);
+  }, [messages.length, isChatOpen]);
 
   const handleSubmitChat = (event: FormEvent) => {
     event.preventDefault();
     if (!draft.trim() || partnerLeftReason) return;
     onSendMessage(draft);
     setDraft("");
+  };
+
+  const handleQuickReaction = (emoji: string) => {
+    setFloatingReaction(emoji);
+    setIsReactionsOpen(false);
+    if (!partnerLeftReason) {
+      onSendMessage(emoji);
+    }
+    setTimeout(() => {
+      setFloatingReaction((prev) => (prev === emoji ? null : prev));
+    }, 1800);
   };
 
   const handleSkip = () => {
@@ -207,9 +245,12 @@ export function LiveHangoutRoom({
   };
 
   const { partner } = room;
+  const partnerSubtitle = partner.major_or_stream
+    ? partner.major_or_stream
+    : "Open Lounge";
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-20">
       {/* Hidden audio element ensures remote voice plays continuously in Blind-Vibe mode */}
       <audio
         ref={remoteAudioRef}
@@ -219,102 +260,36 @@ export function LiveHangoutRoom({
         className="hidden"
       />
 
-      {/* Partner Header & Verified College Card */}
-      <section className="rounded-3xl border border-slate-800 bg-surface/95 p-5 shadow-xl backdrop-blur">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              {partner.is_verified && partner.account_type !== "OPEN_GUEST" ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  Verified &bull; {partner.university_name}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-medium text-indigo-300">
-                  <Globe2 className="h-3.5 w-3.5" />
-                  Open Lounge &bull; Everyone
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-medium text-indigo-300">
-                <Sparkles className="h-3 w-3" />
-                {partner.vibe_intent}
+      {/* Page 4 Connected Match Header */}
+      <section className="glass-panel rounded-2xl px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.85)]" />
+            <h1 className="text-sm font-bold text-white sm:text-base">
+              Connected Match with {partner.full_name} ({partnerSubtitle})
+            </h1>
+            {partner.is_verified && partner.account_type !== "OPEN_GUEST" ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                <ShieldCheck className="h-3 w-3" />
+                {partner.university_name}
               </span>
-            </div>
-
-            <div>
-              <div className="flex items-baseline gap-2">
-                <h1 className="text-xl font-bold text-white">
-                  {partner.full_name}
-                </h1>
-                <span className="text-xs text-slate-400">
-                  @{partner.username}
-                </span>
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
-                {partner.major_or_stream && (
-                  <span className="inline-flex items-center gap-1">
-                    <GraduationCap className="h-3.5 w-3.5 text-indigo-400" />
-                    {partner.major_or_stream}
-                  </span>
-                )}
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="h-3.5 w-3.5 text-emerald-400" />
-                  {partner.city}
-                </span>
-              </div>
-            </div>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-400/30 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-medium text-indigo-200">
+                <Globe2 className="h-3 w-3" />
+                Open Lounge
+              </span>
+            )}
           </div>
 
-          {/* Friend Request / Vault & Report Actions */}
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {roomFriendState === "none" && (
-              <button
-                type="button"
-                disabled={Boolean(partnerLeftReason)}
-                onClick={onSendFriendRequest}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <UserPlus className="h-3.5 w-3.5" />
-                Send Friend Request
-              </button>
-            )}
-
-            {roomFriendState === "sent" && (
-              <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-canvas px-3.5 py-2 text-xs font-medium text-slate-300">
-                <Clock className="h-3.5 w-3.5 text-amber-300" />
-                Request Sent
-              </span>
-            )}
-
-            {roomFriendState === "received" && (
-              <button
-                type="button"
-                onClick={() =>
-                  onAcceptFriendRequest(
-                    incomingFriendshipId
-                      ? { friendshipId: incomingFriendshipId }
-                      : { requesterId: partner.id }
-                  )
-                }
-                className="inline-flex animate-pulse items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 shadow-glow-emerald transition hover:bg-emerald-400"
-              >
-                <Check className="h-3.5 w-3.5" />
-                Accept Request
-              </button>
-            )}
-
-            {roomFriendState === "accepted" && (
-              <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-300">
-                <Unlock className="h-3.5 w-3.5" />
-                Friend Vault Unlocked
-              </span>
-            )}
-
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-0.5 text-[11px] font-medium text-violet-200">
+              <Sparkles className="h-3 w-3" />
+              {partner.vibe_intent}
+            </span>
             <button
               type="button"
               onClick={() => setIsReportOpen((prev) => !prev)}
-              title="Report user"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-canvas px-3 py-2 text-xs font-medium text-slate-400 transition hover:border-rose-500/40 hover:text-rose-300"
+              className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:border-rose-500/40 hover:text-rose-300"
             >
               <Flag className="h-3.5 w-3.5" />
               Report
@@ -326,7 +301,7 @@ export function LiveHangoutRoom({
         {isReportOpen && (
           <form
             onSubmit={handleReportSubmit}
-            className="mt-4 space-y-3 rounded-2xl border border-rose-500/30 bg-rose-500/5 p-4"
+            className="mt-3 space-y-3 rounded-2xl border border-rose-500/30 bg-rose-500/5 p-4"
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-rose-300">
               <AlertTriangle className="h-4 w-4" />
@@ -342,7 +317,7 @@ export function LiveHangoutRoom({
                   className={`rounded-xl border px-3 py-2 text-left text-xs transition ${
                     reportReason === reason
                       ? "border-rose-400 bg-rose-500/15 font-medium text-white"
-                      : "border-slate-800 bg-canvas text-slate-400 hover:border-slate-700"
+                      : "border-white/10 bg-canvas text-slate-400 hover:border-white/20"
                   }`}
                 >
                   {reason}
@@ -358,14 +333,14 @@ export function LiveHangoutRoom({
               <button
                 type="button"
                 onClick={() => setIsReportOpen(false)}
-                className="rounded-xl border border-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                className="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-white/10"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmittingReport}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-400 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-400 disabled:opacity-60"
               >
                 {isSubmittingReport && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -375,22 +350,9 @@ export function LiveHangoutRoom({
             </div>
           </form>
         )}
-
-        {partner.interests.length > 0 && (
-          <div className="mt-4 flex flex-wrap gap-1.5 border-t border-slate-800/80 pt-3">
-            {partner.interests.map((tag) => (
-              <span
-                key={tag}
-                className="rounded-full border border-slate-700/80 bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-slate-300"
-              >
-                {tag}
-              </span>
-            ))}
-          </div>
-        )}
       </section>
 
-      {/* Partner Left Notification Banner */}
+      {/* Partner Left Banner */}
       {partnerLeftReason && (
         <div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 sm:flex-row sm:items-center">
           <p className="text-xs font-medium text-amber-200">
@@ -404,14 +366,14 @@ export function LiveHangoutRoom({
             <button
               type="button"
               onClick={handleSkip}
-              className="rounded-xl bg-indigo-500 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-400"
+              className="rounded-xl bg-violet-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-400"
             >
               Find Next Match
             </button>
             <button
               type="button"
               onClick={handleEnd}
-              className="rounded-xl border border-slate-700 bg-canvas px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+              className="rounded-xl border border-white/15 bg-canvas px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10"
             >
               Back to Lobby
             </button>
@@ -419,7 +381,7 @@ export function LiveHangoutRoom({
         </div>
       )}
 
-      {/* Media Permission Notices / Errors */}
+      {/* Media Notices / Errors */}
       {mediaError && (
         <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs leading-relaxed text-rose-200">
           {mediaError}
@@ -431,9 +393,9 @@ export function LiveHangoutRoom({
         </div>
       )}
 
-      {/* 60-Second Blind-Vibe P2P Audio / Video Stage */}
-      <section className="rounded-3xl border border-slate-800 bg-gradient-to-b from-surface-elevated/90 to-surface p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      {/* Split-Screen 50/50 Video / Blind-Vibe Stage */}
+      <section className="glass-panel-strong relative overflow-hidden rounded-3xl p-4 sm:p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span
               className={`h-2 w-2 rounded-full ${
@@ -441,7 +403,7 @@ export function LiveHangoutRoom({
                   ? "bg-emerald-400"
                   : callState === "failed"
                   ? "bg-rose-400"
-                  : "animate-pulse bg-indigo-400"
+                  : "animate-pulse bg-violet-400"
               }`}
             />
             <span className="text-xs font-semibold text-slate-200">
@@ -464,7 +426,7 @@ export function LiveHangoutRoom({
           </div>
 
           {!isVideoUnlocked && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 font-mono text-xs font-semibold text-indigo-300">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/15 px-3 py-1 font-mono text-xs font-semibold text-violet-200">
               <Clock className="h-3.5 w-3.5" />
               {secondsRemaining > 0
                 ? `Blind Vibe ${formatCountdown(secondsRemaining)}`
@@ -473,246 +435,404 @@ export function LiveHangoutRoom({
           )}
         </div>
 
-        {!isVideoUnlocked ? (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <AudioWaveform
-                label="You"
-                level={localAudioLevel}
-                muted={isMicMuted}
-                accent="indigo"
+        {/* 50/50 Dual Rounded Frames */}
+        <div className="relative grid grid-cols-1 gap-4 md:grid-cols-2">
+          {/* Left Frame: Local User */}
+          <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl border border-indigo-400/30 bg-[#090814] shadow-glow">
+            {isVideoUnlocked && hasCameraTrack && !isCameraOff ? (
+              <video
+                ref={localVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className="h-full w-full scale-x-[-1] object-cover"
               />
-              <AudioWaveform
-                label={partner.full_name.split(" ")[0]}
-                level={remoteAudioLevel}
-                muted={Boolean(partnerLeftReason)}
-                accent="emerald"
+            ) : (
+              <div className="flex flex-col items-center gap-3 p-4">
+                <AudioWaveform
+                  label="You"
+                  level={localAudioLevel}
+                  muted={isMicMuted}
+                  accent="indigo"
+                />
+                {isVideoUnlocked && (
+                  <span className="text-[11px] text-slate-400">
+                    Camera Off
+                  </span>
+                )}
+              </div>
+            )}
+
+            <span className="absolute left-3 top-3 rounded-full border border-white/15 bg-black/55 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
+              You
+            </span>
+          </div>
+
+          {/* Right Frame: Matched Peer */}
+          <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl border border-emerald-400/30 bg-[#090814] shadow-glow-emerald">
+            {isVideoUnlocked ? (
+              <video
+                ref={remoteVideoRef}
+                autoPlay
+                playsInline
+                className="h-full w-full object-cover"
               />
+            ) : (
+              <div className="flex flex-col items-center gap-3 p-4 text-center">
+                <AudioWaveform
+                  label={partner.full_name.split(" ")[0]}
+                  level={remoteAudioLevel}
+                  muted={Boolean(partnerLeftReason)}
+                  accent="emerald"
+                />
+                {partnerWantsVideo && !hasRequestedVideo && (
+                  <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1 text-[11px] font-semibold text-emerald-200">
+                    {partner.full_name.split(" ")[0]} wants to reveal video!
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="absolute left-3 top-3 flex items-center gap-2">
+              <span className="rounded-full border border-white/15 bg-black/55 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
+                {partner.full_name}
+              </span>
+              <span className="hidden items-center gap-1 rounded-full border border-white/10 bg-black/55 px-2 py-0.5 text-[10px] text-slate-300 backdrop-blur-md sm:inline-flex">
+                <MapPin className="h-2.5 w-2.5 text-emerald-400" />
+                {partner.city}
+              </span>
             </div>
 
-            {partnerWantsVideo && !hasRequestedVideo && (
-              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-center text-xs font-medium text-emerald-300">
-                {partner.full_name.split(" ")[0]} clicked Unlock Video!
+            {!isVideoUnlocked && (
+              <div className="absolute bottom-3 right-3">
+                <button
+                  type="button"
+                  disabled={
+                    !videoUnlockEnabled ||
+                    secondsRemaining > 0 ||
+                    hasRequestedVideo ||
+                    Boolean(partnerLeftReason)
+                  }
+                  onClick={requestVideoUnlock}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold backdrop-blur-md transition ${
+                    !videoUnlockEnabled || secondsRemaining > 0
+                      ? "cursor-not-allowed border border-white/10 bg-black/55 text-slate-400"
+                      : hasRequestedVideo
+                      ? "border border-indigo-400/40 bg-indigo-500/25 text-indigo-100"
+                      : "bg-emerald-500 text-slate-950 shadow-glow-emerald hover:bg-emerald-400"
+                  }`}
+                >
+                  {!videoUnlockEnabled ? (
+                    <>
+                      <Lock className="h-3.5 w-3.5" />
+                      Video Paused
+                    </>
+                  ) : secondsRemaining > 0 ? (
+                    <>
+                      <Lock className="h-3.5 w-3.5" />
+                      Unlock in {formatCountdown(secondsRemaining)}
+                    </>
+                  ) : hasRequestedVideo ? (
+                    <>
+                      <Headphones className="h-3.5 w-3.5 animate-pulse" />
+                      Waiting...
+                    </>
+                  ) : (
+                    <>
+                      <Video className="h-3.5 w-3.5" />
+                      Unlock Video
+                    </>
+                  )}
+                </button>
               </div>
             )}
           </div>
-        ) : (
-          <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-slate-950">
-            <video
-              ref={remoteVideoRef}
-              autoPlay
-              playsInline
-              className="aspect-video w-full bg-slate-950 object-cover"
-            />
-            <div className="absolute bottom-3 right-3 w-28 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-lg sm:w-36">
-              {hasCameraTrack && !isCameraOff ? (
-                <video
-                  ref={localVideoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  className="aspect-video w-full scale-x-[-1] object-cover"
-                />
-              ) : (
-                <div className="flex aspect-video w-full items-center justify-center text-[10px] text-slate-400">
-                  Cam Off
-                </div>
-              )}
+
+          {/* Floating Reaction Burst */}
+          {floatingReaction && (
+            <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 justify-center">
+              <span className="animate-bounce rounded-full border border-white/20 bg-black/60 px-5 py-3 text-4xl shadow-2xl backdrop-blur-md">
+                {floatingReaction}
+              </span>
             </div>
-          </div>
-        )}
-
-        {/* Call Media & Unlock Controls */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleMic}
-              disabled={Boolean(partnerLeftReason)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition disabled:opacity-50 ${
-                isMicMuted
-                  ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                  : "border-slate-700 bg-canvas text-slate-200 hover:bg-slate-800"
-              }`}
-            >
-              {isMicMuted ? (
-                <>
-                  <MicOff className="h-4 w-4" />
-                  Unmute Mic
-                </>
-              ) : (
-                <>
-                  <Mic className="h-4 w-4 text-emerald-400" />
-                  Mute Mic
-                </>
-              )}
-            </button>
-
-            {isVideoUnlocked && (
-              <button
-                type="button"
-                onClick={toggleCamera}
-                disabled={Boolean(partnerLeftReason)}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                  isCameraOff || !hasCameraTrack
-                    ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                    : "border-slate-700 bg-canvas text-slate-200 hover:bg-slate-800"
-                }`}
-              >
-                {isCameraOff || !hasCameraTrack ? (
-                  <>
-                    <CameraOff className="h-4 w-4" />
-                    Camera Off
-                  </>
-                ) : (
-                  <>
-                    <Camera className="h-4 w-4 text-emerald-400" />
-                    Camera On
-                  </>
-                )}
-              </button>
-            )}
-          </div>
-
-          {!isVideoUnlocked && (
-            <button
-              type="button"
-              disabled={
-                !videoUnlockEnabled ||
-                secondsRemaining > 0 ||
-                hasRequestedVideo ||
-                Boolean(partnerLeftReason)
-              }
-              onClick={requestVideoUnlock}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
-                !videoUnlockEnabled || secondsRemaining > 0
-                  ? "cursor-not-allowed border border-slate-800 bg-canvas text-slate-500"
-                  : hasRequestedVideo
-                  ? "border border-indigo-500/35 bg-indigo-500/15 text-indigo-200"
-                  : "bg-emerald-500 text-slate-950 shadow-glow-emerald hover:bg-emerald-400"
-              }`}
-            >
-              {!videoUnlockEnabled ? (
-                <>
-                  <Lock className="h-3.5 w-3.5" />
-                  Video Paused by Admin
-                </>
-              ) : secondsRemaining > 0 ? (
-                <>
-                  <Lock className="h-3.5 w-3.5" />
-                  Unlock Video ({formatCountdown(secondsRemaining)})
-                </>
-              ) : hasRequestedVideo ? (
-                <>
-                  <Headphones className="h-3.5 w-3.5 animate-pulse" />
-                  Waiting for Partner...
-                </>
-              ) : (
-                <>
-                  <Video className="h-3.5 w-3.5" />
-                  Unlock Video
-                </>
-              )}
-            </button>
           )}
+        </div>
+
+        {/* Center Bottom Floating Icebreaker Banner */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-black/45 px-4 py-2.5 backdrop-blur-md">
+          <div className="flex items-center gap-2 text-xs text-slate-200">
+            <Flame className="h-4 w-4 shrink-0 text-amber-400" />
+            <span>
+              <strong className="text-violet-300">Icebreaker:</strong>{" "}
+              {MATCH_ICEBREAKERS[icebreakerIdx]}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setIcebreakerIdx((prev) => (prev + 1) % MATCH_ICEBREAKERS.length)
+            }
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-white"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Next Prompt
+          </button>
+        </div>
+
+        {/* Partner Info Chips */}
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+          {partner.major_or_stream && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.07] bg-white/[0.03] px-2.5 py-0.5 text-[11px] text-slate-300">
+              <GraduationCap className="h-3 w-3 text-violet-300" />
+              {partner.major_or_stream}
+            </span>
+          )}
+          {partner.interests.map((tag) => (
+            <span
+              key={tag}
+              className="rounded-full border border-indigo-400/20 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-medium text-indigo-200"
+            >
+              {tag}
+            </span>
+          ))}
         </div>
       </section>
 
-      {/* Live Text Chat Box */}
-      <section className="flex flex-col overflow-hidden rounded-3xl border border-slate-800 bg-surface/95">
-        <div className="flex items-center justify-between border-b border-slate-800/80 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <MessageSquare className="h-4 w-4 text-indigo-400" />
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-              Live Room Chat
-            </h2>
-          </div>
-          <span className="text-[11px] text-slate-500">
-            Ephemeral session chat
-          </span>
-        </div>
-
-        <div className="h-56 space-y-2.5 overflow-y-auto p-4">
-          {messages.length === 0 ? (
-            <div className="flex h-full items-center justify-center text-center">
-              <p className="max-w-xs text-xs text-slate-500">
-                Say hi to {partner.full_name.split(" ")[0]}! Ask about their
-                campus, classes, or shared interests.
-              </p>
+      {/* Collapsible Live Text Chat Drawer */}
+      {isChatOpen && (
+        <section className="glass-panel flex flex-col overflow-hidden rounded-3xl">
+          <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
+            <div className="flex items-center gap-2">
+              <MessageSquare className="h-4 w-4 text-violet-300" />
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+                Live Match Chat
+              </h2>
             </div>
-          ) : (
-            messages.map((msg) => {
-              const isMe = msg.senderId === currentUserId;
-              return (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${
-                    isMe ? "items-end" : "items-start"
-                  }`}
-                >
+            <button
+              type="button"
+              onClick={() => setIsChatOpen(false)}
+              className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="h-52 space-y-2.5 overflow-y-auto p-4">
+            {messages.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-center">
+                <p className="max-w-xs text-xs text-slate-400">
+                  Say hi to {partner.full_name.split(" ")[0]}!
+                </p>
+              </div>
+            ) : (
+              messages.map((msg) => {
+                const isMe = msg.senderId === currentUserId;
+                return (
                   <div
-                    className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
-                      isMe
-                        ? "bg-indigo-500 text-white"
-                        : "border border-slate-800 bg-canvas text-slate-200"
+                    key={msg.id}
+                    className={`flex flex-col ${
+                      isMe ? "items-end" : "items-start"
                     }`}
                   >
-                    {msg.text}
+                    <div
+                      className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
+                        isMe
+                          ? "bg-gradient-to-r from-indigo-500 to-violet-500 text-white"
+                          : "border border-white/10 bg-white/[0.06] text-slate-100"
+                      }`}
+                    >
+                      {msg.text}
+                    </div>
                   </div>
-                </div>
-              );
-            })
-          )}
-          <div ref={messagesEndRef} />
-        </div>
+                );
+              })
+            )}
+            <div ref={messagesEndRef} />
+          </div>
 
-        <form
-          onSubmit={handleSubmitChat}
-          className="flex items-center gap-2 border-t border-slate-800/80 bg-canvas/70 p-3"
-        >
-          <input
-            type="text"
-            value={draft}
-            disabled={Boolean(partnerLeftReason)}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder={
-              partnerLeftReason
-                ? "Chat ended"
-                : `Message ${partner.full_name.split(" ")[0]}...`
-            }
-            maxLength={1000}
-            className="flex-1 rounded-xl border border-slate-800 bg-surface px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
-          />
-          <button
-            type="submit"
-            disabled={!draft.trim() || Boolean(partnerLeftReason)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-50"
+          <form
+            onSubmit={handleSubmitChat}
+            className="flex items-center gap-2 border-t border-white/[0.08] bg-black/30 p-3"
           >
-            <Send className="h-3.5 w-3.5" />
-            Send
+            <input
+              type="text"
+              value={draft}
+              disabled={Boolean(partnerLeftReason)}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder={
+                partnerLeftReason
+                  ? "Chat ended"
+                  : `Message ${partner.full_name.split(" ")[0]}...`
+              }
+              maxLength={1000}
+              className="flex-1 rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none disabled:opacity-50"
+            />
+            <button
+              type="submit"
+              disabled={!draft.trim() || Boolean(partnerLeftReason)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-violet-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-violet-400 disabled:opacity-50"
+            >
+              <Send className="h-3.5 w-3.5" />
+              Send
+            </button>
+          </form>
+        </section>
+      )}
+
+      {/* Quick Reactions Popover */}
+      {isReactionsOpen && (
+        <div className="fixed bottom-20 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-white/15 bg-[#16142C]/95 px-4 py-2.5 shadow-2xl backdrop-blur-xl">
+          {QUICK_REACTIONS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              onClick={() => handleQuickReaction(emoji)}
+              className="rounded-xl p-1.5 text-xl transition hover:scale-125 hover:bg-white/10"
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Page 4 Bottom Glass Control Dock */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center px-4">
+        <div className="glass-dock pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl px-3 py-2 sm:gap-2.5 sm:px-4">
+          <button
+            type="button"
+            onClick={toggleMic}
+            disabled={Boolean(partnerLeftReason)}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+              isMicMuted
+                ? "bg-amber-500/20 text-amber-200"
+                : "bg-white/[0.06] text-slate-200 hover:bg-white/[0.1]"
+            }`}
+          >
+            {isMicMuted ? (
+              <MicOff className="h-4 w-4" />
+            ) : (
+              <Mic className="h-4 w-4 text-emerald-400" />
+            )}
+            <span className="hidden sm:inline">
+              {isMicMuted ? "Unmute" : "Mute"}
+            </span>
           </button>
-        </form>
-      </section>
 
-      {/* Bottom Match Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={handleSkip}
-          className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-indigo-500 px-5 py-3 text-sm font-semibold text-white shadow-glow transition hover:bg-indigo-400 sm:flex-initial"
-        >
-          <SkipForward className="h-4 w-4" />
-          Next Match (Skip)
-        </button>
+          <button
+            type="button"
+            onClick={isVideoUnlocked ? toggleCamera : requestVideoUnlock}
+            disabled={
+              Boolean(partnerLeftReason) ||
+              (!isVideoUnlocked && (!videoUnlockEnabled || secondsRemaining > 0))
+            }
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${
+              isVideoUnlocked && !isCameraOff && hasCameraTrack
+                ? "bg-violet-500/25 text-white"
+                : "bg-white/[0.06] text-slate-200 hover:bg-white/[0.1]"
+            }`}
+          >
+            {isVideoUnlocked && (isCameraOff || !hasCameraTrack) ? (
+              <CameraOff className="h-4 w-4" />
+            ) : (
+              <Camera className="h-4 w-4 text-emerald-300" />
+            )}
+            <span className="hidden sm:inline">Camera</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={handleEnd}
-          className="inline-flex items-center justify-center gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-5 py-3 text-sm font-semibold text-rose-300 transition hover:bg-rose-500/20"
-        >
-          <PhoneOff className="h-4 w-4" />
-          End
-        </button>
+          <button
+            type="button"
+            onClick={() => setIsChatOpen((prev) => !prev)}
+            className={`relative inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+              isChatOpen
+                ? "bg-indigo-500/25 text-indigo-100"
+                : "bg-white/[0.06] text-slate-200 hover:bg-white/[0.1]"
+            }`}
+          >
+            <MessageSquare className="h-4 w-4 text-violet-300" />
+            <span className="hidden sm:inline">Text Chat</span>
+            {messages.length > 0 && !isChatOpen && (
+              <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-violet-500 px-1 text-[10px] font-bold text-white">
+                {messages.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsReactionsOpen((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+              isReactionsOpen
+                ? "bg-amber-500/20 text-amber-200"
+                : "bg-white/[0.06] text-slate-200 hover:bg-white/[0.1]"
+            }`}
+          >
+            <Smile className="h-4 w-4 text-amber-300" />
+            <span className="hidden md:inline">Reactions</span>
+          </button>
+
+          <span className="rounded-xl border border-white/[0.08] bg-black/35 px-3 py-2 font-mono text-xs font-semibold text-slate-200">
+            {formatCountdown(callSeconds)}
+          </span>
+
+          {/* Add Friend / Vault Status */}
+          {roomFriendState === "none" && (
+            <button
+              type="button"
+              disabled={Boolean(partnerLeftReason)}
+              onClick={onSendFriendRequest}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-glow-emerald transition hover:bg-emerald-400 disabled:opacity-50"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              <span>Add Friend</span>
+            </button>
+          )}
+          {roomFriendState === "sent" && (
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-xs font-medium text-amber-200">
+              <Clock className="h-3.5 w-3.5" />
+              Sent
+            </span>
+          )}
+          {roomFriendState === "received" && (
+            <button
+              type="button"
+              onClick={() =>
+                onAcceptFriendRequest(
+                  incomingFriendshipId
+                    ? { friendshipId: incomingFriendshipId }
+                    : { requesterId: partner.id }
+                )
+              }
+              className="inline-flex animate-pulse items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-glow-emerald"
+            >
+              <Check className="h-3.5 w-3.5" />
+              Accept
+            </button>
+          )}
+          {roomFriendState === "accepted" && (
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300">
+              <Unlock className="h-3.5 w-3.5" />
+              Friends
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={handleSkip}
+            className="uiverse-glow-btn inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 px-3.5 py-2 text-xs font-bold text-white"
+          >
+            <SkipForward className="h-3.5 w-3.5" />
+            <span>Next Match</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleEnd}
+            title="End hangout"
+            className="inline-flex items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+          >
+            <PhoneOff className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
     </div>
   );

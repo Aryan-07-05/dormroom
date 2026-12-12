@@ -269,19 +269,19 @@ export function FriendsDrawer({
   return (
     <>
       {/* Desktop persistent sidebar */}
-      <aside className="hidden w-80 shrink-0 border-l border-slate-800/90 bg-surface/70 backdrop-blur lg:block xl:w-96">
+      <aside className="hidden w-80 shrink-0 border-l border-white/[0.08] bg-[#141229]/75 backdrop-blur-xl xl:block xl:w-96">
         {content}
       </aside>
 
-      {/* Mobile slide-over drawer */}
+      {/* Mobile / tablet slide-over drawer */}
       {isOpenMobile && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm xl:hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Friends and Requests"
         >
-          <div className="h-full w-full max-w-sm border-l border-slate-800 bg-surface shadow-2xl">
+          <div className="h-full w-full max-w-sm border-l border-white/[0.1] bg-[#141229]/95 shadow-2xl backdrop-blur-xl">
             {content}
           </div>
         </div>

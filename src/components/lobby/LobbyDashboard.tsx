@@ -1,26 +1,28 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowRight,
   Building2,
+  Camera,
+  CameraOff,
+  Flame,
   Globe2,
-  GraduationCap,
   Headphones,
-  LogOut,
-  MapPin,
+  Mic,
+  MicOff,
   PhoneIncoming,
-  Radar,
-  ShieldAlert,
-  ShieldCheck,
+  PhoneOff,
+  Radio,
+  RefreshCw,
+  SlidersHorizontal,
   Sparkles,
   Users,
-  Wifi,
-  WifiOff,
+  Video,
   X,
 } from "lucide-react";
-import { BRAND_CONFIG } from "@/config/brand";
 import {
   useMatchmakingSocket,
   type FriendAcceptedEventPayload,
@@ -33,7 +35,7 @@ import type {
   MatchScope,
   Profile,
 } from "@/types/database";
-import { BrandMark } from "@/components/ui/BrandMark";
+import { DormRoomHeader } from "@/components/layout/DormRoomHeader";
 import { FriendsDrawer } from "@/components/lobby/FriendsDrawer";
 import { FriendVaultModal } from "@/components/lobby/FriendVaultModal";
 import { LiveHangoutRoom } from "@/components/lobby/LiveHangoutRoom";
@@ -46,6 +48,41 @@ interface LobbyDashboardProps {
   initialRuntimeSettings: AppRuntimeSettings;
 }
 
+const LOBBY_ICEBREAKERS = [
+  "If you could only eat at one campus spot for a year, which one?",
+  "What is the best late-night study snack in your dorm?",
+  "Which class surprised you the most this semester?",
+  "Drop your current go-to coding or study playlist track.",
+  "If your dorm hall had a theme song, what would it be?",
+] as const;
+
+const PREVIEW_LOUNGES = [
+  {
+    id: "cs-101",
+    title: "CS 101 Survival Huddle",
+    active: 24,
+    category: "Study",
+  },
+  {
+    id: "dorm-jam",
+    title: "Dorm Room Jam Session",
+    active: 12,
+    category: "Music",
+  },
+  {
+    id: "midnight-coffee",
+    title: "Midnight Coffee & Study",
+    active: 18,
+    category: "Study",
+  },
+] as const;
+
+function formatTimer(totalSeconds: number): string {
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
 export function LobbyDashboard({
   profile,
   initialFriendships,
@@ -54,6 +91,8 @@ export function LobbyDashboard({
 }: LobbyDashboardProps) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const previewStreamRef = useRef<MediaStream | null>(null);
 
   const isOpenGuest = profile.account_type === "OPEN_GUEST";
   const isVerifiedStudent = profile.is_verified && !isOpenGuest;
@@ -70,7 +109,14 @@ export function LobbyDashboard({
   >(null);
   const [friendships, setFriendships] =
     useState<FriendshipRecord[]>(initialFriendships);
-  const [isSigningOut, setIsSigningOut] = useState(false);
+
+  // Lobby preview & dock controls state
+  const [isPreviewCamOn, setIsPreviewCamOn] = useState(false);
+  const [isPreviewMicMuted, setIsPreviewMicMuted] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [showIcebreaker, setShowIcebreaker] = useState(true);
+  const [icebreakerIdx, setIcebreakerIdx] = useState(0);
+  const [lobbySeconds, setLobbySeconds] = useState(0);
 
   const upsertFriendship = useCallback((incoming: FriendshipRecord) => {
     setFriendships((prev) => {
@@ -151,6 +197,76 @@ export function LobbyDashboard({
     onForceDisconnect: handleForceDisconnect,
   });
 
+  // Stop local preview camera as soon as a live match starts so WebRTC has exclusive access
+  const stopPreviewStream = useCallback(() => {
+    if (previewStreamRef.current) {
+      previewStreamRef.current.getTracks().forEach((track) => track.stop());
+      previewStreamRef.current = null;
+    }
+    if (previewVideoRef.current) {
+      previewVideoRef.current.srcObject = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (queueState === "matched" || !isPreviewCamOn) {
+      stopPreviewStream();
+      return;
+    }
+
+    let cancelled = false;
+    setPreviewError(null);
+
+    async function startPreview() {
+      if (typeof navigator === "undefined" || !navigator.mediaDevices) {
+        setPreviewError("Camera preview unavailable in this browser.");
+        setIsPreviewCamOn(false);
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        previewStreamRef.current = stream;
+        if (previewVideoRef.current) {
+          previewVideoRef.current.srcObject = stream;
+          void previewVideoRef.current.play().catch(() => undefined);
+        }
+      } catch {
+        if (!cancelled) {
+          setPreviewError("Camera permission denied or unavailable.");
+          setIsPreviewCamOn(false);
+        }
+      }
+    }
+
+    void startPreview();
+
+    return () => {
+      cancelled = true;
+      stopPreviewStream();
+    };
+  }, [isPreviewCamOn, queueState, stopPreviewStream]);
+
+  // Lobby search timer
+  useEffect(() => {
+    if (queueState !== "searching") {
+      setLobbySeconds(0);
+      return;
+    }
+    setLobbySeconds(0);
+    const interval = setInterval(() => {
+      setLobbySeconds((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [queueState]);
+
   const isSelectedScopeDisabled =
     (scope === "OPEN_LOUNGE" && !runtimeSettings.open_lounge_enabled) ||
     (scope !== "OPEN_LOUNGE" && !runtimeSettings.student_lounge_enabled);
@@ -214,429 +330,268 @@ export function LobbyDashboard({
     }
   };
 
-  const handleSignOut = async () => {
-    setIsSigningOut(true);
-    leaveRoom();
-    await supabase
-      .from("profiles")
-      .update({ is_online: false })
-      .eq("id", profile.id);
-    await supabase.auth.signOut();
-    router.push("/");
-    router.refresh();
+  const cycleMatchScope = () => {
+    if (queueState === "searching" || isOpenGuest) return;
+    setScope((prev) =>
+      prev === "MY_CAMPUS"
+        ? "CROSS_COLLEGE"
+        : prev === "CROSS_COLLEGE"
+        ? "OPEN_LOUNGE"
+        : "MY_CAMPUS"
+    );
   };
 
   return (
     <div className="bg-campus-grid flex min-h-screen flex-col">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-canvas/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <BrandMark size="sm" />
-            {isVerifiedStudent ? (
-              <div className="hidden items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300 sm:inline-flex">
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">
-                  Verified &bull; {profile.university_name}
-                </span>
-              </div>
-            ) : (
-              <div className="hidden items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-300 sm:inline-flex">
-                <Globe2 className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">Open Lounge &bull; Everyone</span>
-              </div>
-            )}
-          </div>
+      <DormRoomHeader
+        profile={profile}
+        onlineCount={onlineCount}
+        isSocketConnected={isConnected}
+        isOnline={isOnline}
+        onToggleOnline={handleToggleOnline}
+        pendingFriendCount={pendingIncomingCount}
+        onOpenFriendsDrawer={() => setIsDrawerOpen(true)}
+        onBeforeSignOut={() => {
+          stopPreviewStream();
+          leaveRoom();
+        }}
+      />
 
-          <div className="flex items-center gap-2 sm:gap-3">
-            {/* Live socket online student count */}
-            <div
-              className="hidden items-center gap-1.5 rounded-full border border-slate-800 bg-surface px-3 py-1.5 text-xs font-medium text-slate-300 md:inline-flex"
-              title={
-                isConnected
-                  ? "Connected to real-time matchmaking"
-                  : "Connecting to matchmaking server"
-              }
-            >
-              {isConnected ? (
-                <Wifi className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <WifiOff className="h-3.5 w-3.5 text-amber-400" />
-              )}
-              <span>
-                {onlineCount} {onlineCount === 1 ? "peer" : "peers"} live
-              </span>
-            </div>
-
-            {/* Online status indicator */}
-            <button
-              type="button"
-              onClick={handleToggleOnline}
-              title="Toggle your online visibility"
-              className="inline-flex items-center gap-2 rounded-full border border-slate-800 bg-surface px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-700"
-            >
-              <span className="relative flex h-2 w-2">
-                {isOnline && (
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                )}
-                <span
-                  className={`relative inline-flex h-2 w-2 rounded-full ${
-                    isOnline ? "bg-emerald-400" : "bg-slate-500"
-                  }`}
-                />
-              </span>
-              <span>{isOnline ? "Online" : "Away"}</span>
-            </button>
-
-            {/* Admin console quick link (admins only) */}
-            {profile.role === "ADMIN" && (
-              <Link
-                href="/admin"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/20"
-              >
-                <ShieldAlert className="h-3.5 w-3.5 text-rose-400" />
-                <span>Admin</span>
-              </Link>
-            )}
-
-            {/* Mobile Friends Drawer Trigger */}
-            <button
-              type="button"
-              onClick={() => setIsDrawerOpen(true)}
-              className="relative inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-surface px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 lg:hidden"
-            >
-              <Users className="h-4 w-4 text-indigo-400" />
-              <span className="hidden sm:inline">Friends</span>
-              {pendingIncomingCount > 0 && (
-                <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-indigo-500 px-1 text-[10px] font-bold text-white">
-                  {pendingIncomingCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSignOut}
-              disabled={isSigningOut}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-surface px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white disabled:opacity-60"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Sign out</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Mobile verified college / Open Lounge + online bar */}
-        <div className="flex items-center justify-between border-t border-slate-800/70 px-4 py-2 sm:hidden">
-          {isVerifiedStudent ? (
-            <div className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-emerald-300">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">
-                Verified &bull; {profile.university_name}
-              </span>
-            </div>
-          ) : (
-            <div className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-indigo-300">
-              <Globe2 className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">Open Lounge &bull; Everyone</span>
+      <div className="mx-auto flex w-full max-w-[1440px] flex-1">
+        <main className="flex-1 px-4 py-5 pb-28 sm:px-6 lg:py-7">
+          {connectionError && (
+            <div className="mb-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+              {connectionError}
             </div>
           )}
-          <span className="shrink-0 text-[11px] text-slate-400">
-            {onlineCount} live
-          </span>
-        </div>
-      </header>
 
-      {/* Main Split Body */}
-      <div className="mx-auto flex w-full max-w-7xl flex-1">
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-          <div className="mx-auto max-w-2xl space-y-6">
-            {connectionError && (
-              <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
-                {connectionError}
-              </div>
-            )}
-
-            {queueState === "matched" && activeRoom ? (
-              <LiveHangoutRoom
-                socket={socket}
-                currentUserId={profile.id}
-                room={activeRoom}
-                messages={messages}
-                partnerLeftReason={partnerLeftReason}
-                roomFriendState={roomFriendState}
-                incomingFriendshipId={incomingRoomFriendshipId}
-                videoUnlockEnabled={runtimeSettings.video_unlock_enabled}
-                onSendMessage={sendMessage}
-                onSendFriendRequest={sendFriendRequest}
-                onAcceptFriendRequest={acceptFriendRequest}
-                onSkipMatch={() => skipMatch(scope, crossCollegeRegion)}
-                onEndSession={leaveRoom}
-              />
-            ) : (
-              <>
-                {/* Scope Toggle Switch */}
-                <section className="rounded-3xl border border-slate-800 bg-surface/90 p-2 shadow-lg backdrop-blur">
-                  <div
-                    className="grid grid-cols-1 gap-2 sm:grid-cols-3"
-                    role="tablist"
-                    aria-label="Matching scope"
+          {queueState === "matched" && activeRoom ? (
+            <LiveHangoutRoom
+              socket={socket}
+              currentUserId={profile.id}
+              room={activeRoom}
+              messages={messages}
+              partnerLeftReason={partnerLeftReason}
+              roomFriendState={roomFriendState}
+              incomingFriendshipId={incomingRoomFriendshipId}
+              videoUnlockEnabled={runtimeSettings.video_unlock_enabled}
+              onSendMessage={sendMessage}
+              onSendFriendRequest={sendFriendRequest}
+              onAcceptFriendRequest={acceptFriendRequest}
+              onSkipMatch={() => skipMatch(scope, crossCollegeRegion)}
+              onEndSession={leaveRoom}
+            />
+          ) : (
+            <div className="space-y-5">
+              {/* Scope Selector Pills */}
+              <section className="glass-panel rounded-2xl p-2">
+                <div
+                  className="grid grid-cols-1 gap-2 sm:grid-cols-3"
+                  role="tablist"
+                  aria-label="Matching scope"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={scope === "MY_CAMPUS"}
+                    disabled={queueState === "searching" || isOpenGuest}
+                    title={
+                      isOpenGuest
+                        ? "Verified college email required for campus-only rooms"
+                        : undefined
+                    }
+                    onClick={() => setScope("MY_CAMPUS")}
+                    className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm ${
+                      scope === "MY_CAMPUS"
+                        ? "bg-gradient-to-r from-indigo-500 to-violet-500 text-white shadow-glow"
+                        : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-100"
+                    }`}
                   >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={scope === "MY_CAMPUS"}
-                      disabled={queueState === "searching" || isOpenGuest}
-                      title={
-                        isOpenGuest
-                          ? "Verified college email required for campus-only rooms"
-                          : undefined
-                      }
-                      onClick={() => setScope("MY_CAMPUS")}
-                      className={`flex items-center justify-center gap-2 rounded-2xl px-3 py-3 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm ${
-                        scope === "MY_CAMPUS"
-                          ? "bg-indigo-500 text-white shadow-glow"
-                          : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
-                      }`}
-                    >
-                      <Building2 className="h-4 w-4 shrink-0" />
-                      <span>My Campus Only</span>
-                    </button>
+                    <Building2 className="h-4 w-4 shrink-0" />
+                    <span>My Campus Only</span>
+                  </button>
 
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={scope === "CROSS_COLLEGE"}
-                      disabled={queueState === "searching" || isOpenGuest}
-                      title={
-                        isOpenGuest
-                          ? "Verified college email required for verified cross-college rooms"
-                          : undefined
-                      }
-                      onClick={() => setScope("CROSS_COLLEGE")}
-                      className={`flex items-center justify-center gap-2 rounded-2xl px-3 py-3 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm ${
-                        scope === "CROSS_COLLEGE"
-                          ? "bg-emerald-500 text-slate-950 shadow-glow-emerald"
-                          : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
-                      }`}
-                    >
-                      <Globe2 className="h-4 w-4 shrink-0" />
-                      <span>Cross-College</span>
-                    </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={scope === "CROSS_COLLEGE"}
+                    disabled={queueState === "searching" || isOpenGuest}
+                    title={
+                      isOpenGuest
+                        ? "Verified college email required for verified cross-college rooms"
+                        : undefined
+                    }
+                    onClick={() => setScope("CROSS_COLLEGE")}
+                    className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm ${
+                      scope === "CROSS_COLLEGE"
+                        ? "bg-emerald-500 text-slate-950 shadow-glow-emerald"
+                        : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-100"
+                    }`}
+                  >
+                    <Globe2 className="h-4 w-4 shrink-0" />
+                    <span>Cross-College</span>
+                  </button>
 
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={scope === "OPEN_LOUNGE"}
-                      disabled={queueState === "searching"}
-                      onClick={() => setScope("OPEN_LOUNGE")}
-                      className={`flex items-center justify-center gap-2 rounded-2xl px-3 py-3 text-xs font-semibold transition disabled:opacity-60 sm:text-sm ${
-                        scope === "OPEN_LOUNGE"
-                          ? "bg-gradient-to-r from-indigo-500 to-emerald-500 text-white shadow-glow"
-                          : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
-                      }`}
-                    >
-                      <Users className="h-4 w-4 shrink-0" />
-                      <span>Open Lounge (Everyone)</span>
-                    </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={scope === "OPEN_LOUNGE"}
+                    disabled={queueState === "searching"}
+                    onClick={() => setScope("OPEN_LOUNGE")}
+                    className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold transition disabled:opacity-60 sm:text-sm ${
+                      scope === "OPEN_LOUNGE"
+                        ? "bg-gradient-to-r from-indigo-500 via-violet-500 to-emerald-500 text-white shadow-glow-violet"
+                        : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-100"
+                    }`}
+                  >
+                    <Users className="h-4 w-4 shrink-0" />
+                    <span>Open Lounge (Everyone)</span>
+                  </button>
+                </div>
+
+                {scope === "CROSS_COLLEGE" && (
+                  <div className="mt-2 flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-canvas/60 px-3 py-2">
+                    <span className="text-xs font-medium text-slate-400">
+                      Region Filter
+                    </span>
+                    <div className="inline-flex rounded-lg border border-white/[0.08] bg-surface p-0.5">
+                      <button
+                        type="button"
+                        disabled={queueState === "searching"}
+                        onClick={() => setCrossCollegeRegion("CITY")}
+                        className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
+                          crossCollegeRegion === "CITY"
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : "text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        City ({profile.city})
+                      </button>
+                      <button
+                        type="button"
+                        disabled={queueState === "searching"}
+                        onClick={() => setCrossCollegeRegion("GLOBAL")}
+                        className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
+                          crossCollegeRegion === "GLOBAL"
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : "text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        Global
+                      </button>
+                    </div>
                   </div>
+                )}
+              </section>
 
-                  {/* City vs Global Sub-toggle when Cross-College is selected */}
-                  {scope === "CROSS_COLLEGE" && (
-                    <div className="mt-2 flex items-center justify-between gap-3 rounded-2xl border border-slate-800/80 bg-canvas/70 px-3 py-2">
-                      <span className="text-xs font-medium text-slate-400">
-                        Region Filter
+              {/* 3-Column Lobby Workspace matching Page 1 */}
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                {/* Left: Local Webcam Preview Card */}
+                <section className="glass-panel flex flex-col justify-between overflow-hidden rounded-3xl p-4 lg:col-span-4">
+                  <div className="mb-3 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
+                      <span className="text-xs font-semibold text-white">
+                        Your Preview
                       </span>
-                      <div className="inline-flex rounded-xl border border-slate-800 bg-surface p-0.5">
-                        <button
-                          type="button"
-                          disabled={queueState === "searching"}
-                          onClick={() => setCrossCollegeRegion("CITY")}
-                          className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
-                            crossCollegeRegion === "CITY"
-                              ? "bg-emerald-500/20 text-emerald-300"
-                              : "text-slate-400 hover:text-slate-200"
-                          }`}
-                        >
-                          City ({profile.city})
-                        </button>
-                        <button
-                          type="button"
-                          disabled={queueState === "searching"}
-                          onClick={() => setCrossCollegeRegion("GLOBAL")}
-                          className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
-                            crossCollegeRegion === "GLOBAL"
-                              ? "bg-emerald-500/20 text-emerald-300"
-                              : "text-slate-400 hover:text-slate-200"
-                          }`}
-                        >
-                          Global
-                        </button>
-                      </div>
                     </div>
-                  )}
-
-                  <div className="flex items-center justify-between px-3 pb-1.5 pt-2.5 text-xs text-slate-400">
-                    <span>
-                      {scope === "MY_CAMPUS"
-                        ? `Matching exclusively within ${profile.university_name}`
-                        : scope === "CROSS_COLLEGE"
-                        ? crossCollegeRegion === "CITY"
-                          ? `Matching across colleges in ${profile.city}`
-                          : "Matching with verified college students worldwide"
-                        : isOpenGuest
-                        ? "Open Lounge — matching with everyone worldwide (verified student rooms require a college email)"
-                        : "Open Lounge — matching with everyone worldwide, including non-student guests"}
-                    </span>
-                    <span className="shrink-0 font-medium text-emerald-400">
-                      {onlineCount} online
+                    <span className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-0.5 text-[10px] font-medium text-slate-300">
+                      {isVerifiedStudent
+                        ? profile.university_name
+                        : "Open Lounge"}
                     </span>
                   </div>
-                </section>
 
-                {/* Primary Audio Chat Hero Card */}
-                <section className="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-b from-surface-elevated/90 to-surface p-6 shadow-2xl sm:p-8">
-                  <div className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-indigo-500/15 blur-3xl" />
-                  <div className="pointer-events-none absolute -bottom-24 -left-16 h-56 w-56 rounded-full bg-emerald-500/10 blur-3xl" />
-
-                  <div className="relative space-y-6 text-center">
-                    <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/25 bg-indigo-500/10 px-3.5 py-1 text-xs font-medium text-indigo-300">
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>Vibe Tag: {profile.vibe_intent}</span>
-                    </div>
-
-                    {queueState === "idle" ? (
-                      <>
-                        <div className="space-y-2">
-                          <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                            Jump into a spontaneous 1-on-1 voice chat
-                          </h1>
-                          <p className="mx-auto max-w-md text-sm leading-relaxed text-slate-400">
-                            {scope === "MY_CAMPUS"
-                              ? `Start audio-first with a verified ${profile.university_name} peer.`
-                              : scope === "CROSS_COLLEGE"
-                              ? `Start audio-first with a verified ${
-                                  crossCollegeRegion === "CITY"
-                                    ? `${profile.city} college`
-                                    : "global college"
-                                } peer.`
-                              : "Start audio-first with anyone in the Open Lounge worldwide."}{" "}
-                            Chat live and swap friend requests if you click.
-                          </p>
-                        </div>
-
-                        <div className="pt-2">
-                          {isSelectedScopeDisabled ? (
-                            <div className="mx-auto max-w-md rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-200">
-                              {scope === "OPEN_LOUNGE"
-                                ? "Open Lounge matchmaking is temporarily paused by moderation."
-                                : "Student Lounge matchmaking is temporarily paused by moderation."}
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                joinQueue(scope, crossCollegeRegion)
-                              }
-                              className="group inline-flex w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-indigo-500 via-indigo-500 to-emerald-500 px-6 py-4 text-base font-bold text-white shadow-glow transition hover:brightness-110 active:scale-[0.99] sm:w-auto sm:min-w-[320px]"
-                            >
-                              <Headphones className="h-5 w-5 transition group-hover:scale-110" />
-                              <span>Start Blind-Vibe Audio Chat</span>
-                            </button>
-                          )}
-                        </div>
-                      </>
+                  <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-2xl border border-white/[0.08] bg-[#090814]">
+                    {isPreviewCamOn ? (
+                      <video
+                        ref={previewVideoRef}
+                        autoPlay
+                        playsInline
+                        muted
+                        className="h-full w-full scale-x-[-1] object-cover"
+                      />
                     ) : (
-                      /* Pulsing Radar Searching State */
-                      <div className="space-y-6 py-3">
-                        <div className="relative mx-auto flex h-24 w-24 items-center justify-center">
-                          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-indigo-500/25" />
-                          <span className="absolute inline-flex h-16 w-16 animate-pulse rounded-full bg-emerald-500/20" />
-                          <div className="relative flex h-14 w-14 items-center justify-center rounded-full border border-indigo-400/50 bg-surface text-indigo-300 shadow-glow">
-                            <Radar className="h-7 w-7 animate-spin" />
-                          </div>
+                      <div className="flex flex-col items-center gap-3 p-6 text-center">
+                        <div className="flex h-20 w-20 items-center justify-center rounded-full border border-violet-400/40 bg-gradient-to-br from-indigo-500/30 via-violet-500/25 to-emerald-500/20 text-xl font-bold text-white shadow-glow-violet">
+                          {profile.full_name.slice(0, 2).toUpperCase()}
                         </div>
-
-                        <div className="space-y-1.5">
-                          <h2 className="text-xl font-bold text-white">
-                            {scope === "OPEN_LOUNGE"
-                              ? "Scanning Open Lounge..."
-                              : "Scanning for a verified peer..."}
-                          </h2>
-                          <p className="mx-auto max-w-md text-xs leading-relaxed text-slate-400">
-                            Searching{" "}
-                            <span className="font-semibold text-slate-200">
-                              {scope === "MY_CAMPUS"
-                                ? `${profile.university_name} Only`
-                                : scope === "CROSS_COLLEGE"
-                                ? crossCollegeRegion === "CITY"
-                                  ? `Cross-College (${profile.city})`
-                                  : "Cross-College (Global)"
-                                : "Open Lounge (Everyone)"}
-                            </span>
-                            . Hang tight — we&apos;ll pair you automatically as
-                            soon as someone joins.
+                        <div>
+                          <p className="text-sm font-semibold text-white">
+                            {profile.full_name}
+                          </p>
+                          <p className="mt-0.5 text-xs text-slate-400">
+                            {isVerifiedStudent && profile.major_or_stream
+                              ? `${profile.major_or_stream}`
+                              : "Audio-First Blind Vibe Ready"}
                           </p>
                         </div>
-
-                        <button
-                          type="button"
-                          onClick={cancelQueue}
-                          className="inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-5 py-2.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20"
-                        >
-                          <X className="h-4 w-4" />
-                          Cancel Search
-                        </button>
                       </div>
                     )}
-                  </div>
-                </section>
 
-                {/* Student Card Summary */}
-                <section className="rounded-3xl border border-slate-800/90 bg-surface/80 p-5 backdrop-blur">
-                  <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-base font-semibold text-white">
-                          {profile.full_name}
-                        </h2>
-                        <span className="text-xs text-slate-400">
-                          @{profile.username}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
-                        {isVerifiedStudent && profile.major_or_stream ? (
-                          <span className="inline-flex items-center gap-1">
-                            <GraduationCap className="h-3.5 w-3.5 text-indigo-400" />
-                            {profile.major_or_stream}
-                            {profile.graduation_year
-                              ? ` · Class of ${profile.graduation_year}`
-                              : ""}
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-indigo-300">
-                            <Globe2 className="h-3.5 w-3.5" />
-                            Open Lounge Member
-                          </span>
-                        )}
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin className="h-3.5 w-3.5 text-emerald-400" />
-                          {profile.city}, {profile.country}
-                        </span>
-                      </div>
+                    {/* Live indicator + quick overlay controls */}
+                    <div className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/55 px-2.5 py-1 text-[10px] font-semibold text-slate-200 backdrop-blur-md">
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          isPreviewCamOn ? "bg-rose-400 animate-pulse" : "bg-emerald-400"
+                        }`}
+                      />
+                      <span>{isPreviewCamOn ? "CAM PREVIEW" : "BLIND-VIBE"}</span>
                     </div>
 
-                    <span className="self-start rounded-full border border-slate-700 bg-canvas px-3 py-1 text-xs font-medium text-slate-300 sm:self-center">
-                      {BRAND_CONFIG.name} Member
-                    </span>
+                    <div className="absolute bottom-3 right-3 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setIsPreviewMicMuted((prev) => !prev)}
+                        title={isPreviewMicMuted ? "Unmute mic" : "Mute mic"}
+                        className={`rounded-xl border p-2 backdrop-blur-md transition ${
+                          isPreviewMicMuted
+                            ? "border-amber-400/40 bg-amber-500/20 text-amber-200"
+                            : "border-white/15 bg-black/50 text-white hover:bg-white/15"
+                        }`}
+                      >
+                        {isPreviewMicMuted ? (
+                          <MicOff className="h-3.5 w-3.5" />
+                        ) : (
+                          <Mic className="h-3.5 w-3.5 text-emerald-400" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setIsPreviewCamOn((prev) => !prev)}
+                        title={
+                          isPreviewCamOn
+                            ? "Turn off camera preview"
+                            : "Test camera preview"
+                        }
+                        className={`rounded-xl border p-2 backdrop-blur-md transition ${
+                          isPreviewCamOn
+                            ? "border-violet-400/45 bg-violet-500/25 text-white"
+                            : "border-white/15 bg-black/50 text-slate-200 hover:bg-white/15"
+                        }`}
+                      >
+                        {isPreviewCamOn ? (
+                          <Video className="h-3.5 w-3.5 text-emerald-300" />
+                        ) : (
+                          <Camera className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
+                  {previewError && (
+                    <p className="mt-2 text-[11px] text-amber-300">
+                      {previewError}
+                    </p>
+                  )}
+
                   {profile.interests.length > 0 && (
-                    <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-800/80 pt-4">
+                    <div className="mt-3 flex flex-wrap gap-1.5">
                       {profile.interests.map((tag) => (
                         <span
                           key={tag}
-                          className="rounded-full border border-indigo-500/20 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-200"
+                          className="rounded-full border border-indigo-400/20 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-medium text-indigo-200"
                         >
                           {tag}
                         </span>
@@ -644,9 +599,225 @@ export function LobbyDashboard({
                     </div>
                   )}
                 </section>
-              </>
-            )}
-          </div>
+
+                {/* Center: "Waiting in the Lobby" Orbiting Radar Card */}
+                <section className="glass-panel-strong relative flex flex-col items-center justify-between overflow-hidden rounded-3xl p-6 text-center lg:col-span-5">
+                  <div className="pointer-events-none absolute -top-24 h-56 w-56 rounded-full bg-violet-600/20 blur-3xl" />
+                  <div className="pointer-events-none absolute -bottom-24 h-56 w-56 rounded-full bg-indigo-600/20 blur-3xl" />
+
+                  <div className="relative flex w-full items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/10 px-3 py-1 text-[11px] font-medium text-violet-200">
+                      <Sparkles className="h-3 w-3" />
+                      {profile.vibe_intent}
+                    </span>
+                    <span className="text-xs font-medium text-emerald-300">
+                      {onlineCount.toLocaleString()} Online
+                    </span>
+                  </div>
+
+                  {/* Concentric Orbiting Particle Radar */}
+                  <div className="relative my-6 flex h-52 w-52 items-center justify-center">
+                    <div className="absolute inset-0 rounded-full border border-violet-400/15" />
+                    <div
+                      className={`absolute inset-4 rounded-full border border-indigo-400/25 ${
+                        queueState === "searching" ? "animate-orbit" : ""
+                      }`}
+                    >
+                      <span className="absolute -top-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rounded-full bg-violet-400 shadow-[0_0_12px_rgba(168,85,247,0.9)]" />
+                      <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.9)]" />
+                    </div>
+                    <div
+                      className={`absolute inset-10 rounded-full border border-violet-400/30 ${
+                        queueState === "searching" ? "animate-orbit-reverse" : ""
+                      }`}
+                    >
+                      <span className="absolute -right-1 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-indigo-300 shadow-[0_0_10px_rgba(99,102,241,0.9)]" />
+                    </div>
+
+                    {queueState === "searching" && (
+                      <span className="absolute h-28 w-28 animate-ping rounded-full bg-violet-500/20" />
+                    )}
+
+                    <div className="relative flex h-20 w-20 items-center justify-center rounded-full border border-violet-400/45 bg-gradient-to-br from-indigo-500/30 via-violet-600/30 to-emerald-500/20 text-white shadow-glow-violet">
+                      {queueState === "searching" ? (
+                        <Radio className="h-8 w-8 animate-pulse text-violet-200" />
+                      ) : (
+                        <Headphones className="h-8 w-8 text-violet-200" />
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="relative w-full space-y-3">
+                    <div>
+                      <h1 className="text-xl font-bold tracking-tight text-white">
+                        {queueState === "searching"
+                          ? "Waiting in the Lobby"
+                          : "Ready for a Blind-Vibe Match"}
+                      </h1>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                        {queueState === "searching"
+                          ? "Searching online students..."
+                          : scope === "MY_CAMPUS"
+                          ? `Audio-first 1-on-1 matching inside ${profile.university_name}`
+                          : scope === "CROSS_COLLEGE"
+                          ? `Audio-first matching across colleges (${
+                              crossCollegeRegion === "CITY"
+                                ? profile.city
+                                : "Global"
+                            })`
+                          : "Audio-first matching across the Open Lounge worldwide"}
+                      </p>
+                    </div>
+
+                    {isSelectedScopeDisabled ? (
+                      <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-200">
+                        {scope === "OPEN_LOUNGE"
+                          ? "Open Lounge matchmaking is temporarily paused by moderation."
+                          : "Student Lounge matchmaking is temporarily paused by moderation."}
+                      </div>
+                    ) : queueState === "idle" ? (
+                      <button
+                        type="button"
+                        onClick={() => joinQueue(scope, crossCollegeRegion)}
+                        className="uiverse-glow-btn inline-flex w-full items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-indigo-500 via-violet-500 to-emerald-500 px-6 py-3.5 text-sm font-bold text-white"
+                      >
+                        <Headphones className="h-4.5 w-4.5" />
+                        <span>Start Blind-Vibe Audio Chat</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={cancelQueue}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/15 px-5 py-3 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
+                      >
+                        <X className="h-4 w-4" />
+                        Cancel Search ({formatTimer(lobbySeconds)})
+                      </button>
+                    )}
+
+                    {/* Interactive Icebreaker Preview Box */}
+                    {showIcebreaker && (
+                      <div className="rounded-2xl border border-white/[0.08] bg-white/[0.04] p-3 text-left">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-violet-300">
+                            <Flame className="h-3.5 w-3.5 text-amber-400" />
+                            Icebreaker Preview
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setIcebreakerIdx(
+                                (prev) => (prev + 1) % LOBBY_ICEBREAKERS.length
+                              )
+                            }
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 transition hover:text-white"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            Shuffle
+                          </button>
+                        </div>
+                        <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
+                          &ldquo;{LOBBY_ICEBREAKERS[icebreakerIdx]}&rdquo;
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </section>
+
+                {/* Right: Active Campus Lounges Preview & Friends Online */}
+                <section className="flex flex-col gap-4 lg:col-span-3">
+                  <div className="glass-panel rounded-3xl p-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                        Active Campus Lounges
+                      </h2>
+                      <Link
+                        href="/lounges"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-300 hover:text-white"
+                      >
+                        All
+                        <ArrowRight className="h-3 w-3" />
+                      </Link>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {PREVIEW_LOUNGES.map((lounge) => (
+                        <Link
+                          key={lounge.id}
+                          href="/lounges"
+                          className="uiverse-card-hover block rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-xs font-semibold text-white">
+                              {lounge.title}
+                            </span>
+                            <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                              {lounge.active}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
+                            <span>{lounge.category}</span>
+                            <span className="inline-flex items-center gap-1 text-violet-300">
+                              Join <ArrowRight className="h-2.5 w-2.5" />
+                            </span>
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Quick Friends Online Avatars Card */}
+                  <div className="glass-panel rounded-3xl p-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                        Friends Online
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setIsDrawerOpen(true)}
+                        className="text-[11px] font-semibold text-indigo-300 hover:text-white xl:hidden"
+                      >
+                        Open Vaults
+                      </button>
+                    </div>
+
+                    {friendships.filter((f) => f.status === "ACCEPTED")
+                      .length === 0 ? (
+                      <p className="text-xs leading-relaxed text-slate-400">
+                        Add peers during a 1-on-1 match to see them online here.
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        {friendships
+                          .filter((f) => f.status === "ACCEPTED")
+                          .slice(0, 6)
+                          .map((f) => {
+                            const live =
+                              onlineUserSet.has(f.peer.id) || f.peer.is_online;
+                            return (
+                              <button
+                                key={f.id}
+                                type="button"
+                                onClick={() => setActiveVaultFriendshipId(f.id)}
+                                title={`Open Vault with ${f.peer.full_name}`}
+                                className="relative flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-gradient-to-br from-indigo-500/30 to-violet-500/30 text-xs font-bold text-white transition hover:border-violet-400"
+                              >
+                                {f.peer.full_name.slice(0, 2).toUpperCase()}
+                                <span
+                                  className={`absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-[#16142C] ${
+                                    live ? "bg-emerald-400" : "bg-slate-600"
+                                  }`}
+                                />
+                              </button>
+                            );
+                          })}
+                      </div>
+                    )}
+                  </div>
+                </section>
+              </div>
+            </div>
+          )}
         </main>
 
         <FriendsDrawer
@@ -660,12 +831,106 @@ export function LobbyDashboard({
         />
       </div>
 
+      {/* Bottom Floating Uiverse Glass Dock (Page 1 Lobby Mode) */}
+      {queueState !== "matched" && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center px-4">
+          <div className="glass-dock pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl px-3 py-2 sm:gap-3 sm:px-4">
+            <button
+              type="button"
+              onClick={() => setIsPreviewMicMuted((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                isPreviewMicMuted
+                  ? "bg-amber-500/20 text-amber-200"
+                  : "bg-white/[0.06] text-slate-200 hover:bg-white/[0.1]"
+              }`}
+            >
+              {isPreviewMicMuted ? (
+                <MicOff className="h-4 w-4" />
+              ) : (
+                <Mic className="h-4 w-4 text-emerald-400" />
+              )}
+              <span className="hidden sm:inline">
+                {isPreviewMicMuted ? "Muted" : "Mute"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsPreviewCamOn((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                isPreviewCamOn
+                  ? "bg-violet-500/25 text-white"
+                  : "bg-white/[0.06] text-slate-200 hover:bg-white/[0.1]"
+              }`}
+            >
+              {isPreviewCamOn ? (
+                <Camera className="h-4 w-4 text-emerald-300" />
+              ) : (
+                <CameraOff className="h-4 w-4" />
+              )}
+              <span className="hidden sm:inline">Camera</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowIcebreaker((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                showIcebreaker
+                  ? "bg-indigo-500/25 text-indigo-200"
+                  : "bg-white/[0.06] text-slate-200 hover:bg-white/[0.1]"
+              }`}
+            >
+              <Flame className="h-4 w-4 text-amber-400" />
+              <span className="hidden sm:inline">Icebreakers</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={cycleMatchScope}
+              disabled={isOpenGuest || queueState === "searching"}
+              title="Cycle match scope preference"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-violet-400/40 disabled:opacity-50"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-violet-300" />
+              <span className="hidden md:inline">
+                {scope === "MY_CAMPUS"
+                  ? "My Campus"
+                  : scope === "CROSS_COLLEGE"
+                  ? "Cross-College"
+                  : "Open Lounge"}
+              </span>
+            </button>
+
+            <span className="rounded-xl border border-white/[0.08] bg-black/35 px-3 py-2 font-mono text-xs font-semibold text-slate-200">
+              {formatTimer(lobbySeconds)}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (queueState === "searching") {
+                  cancelQueue();
+                } else {
+                  router.push("/lounges");
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 px-3.5 py-2 text-xs font-semibold text-white shadow-glow-rose transition hover:bg-rose-400"
+            >
+              <PhoneOff className="h-3.5 w-3.5" />
+              <span>
+                {queueState === "searching" ? "Leave Lobby" : "Leave Lobby"}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Global Incoming Direct Call Banner when Friend Vault modal is closed */}
       {directCall.status === "incoming_ringing" &&
         directCall.friendshipId &&
         directCall.peer &&
         activeVaultFriendshipId !== directCall.friendshipId && (
-          <div className="fixed bottom-4 right-4 z-40 w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-emerald-500/40 bg-surface p-4 shadow-2xl">
+          <div className="glass-panel-strong fixed bottom-20 right-4 z-40 w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-emerald-500/40 p-4 shadow-2xl">
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
                 <PhoneIncoming className="h-5 w-5 animate-bounce" />
@@ -702,7 +967,7 @@ export function LobbyDashboard({
                         rejectDirectCall(directCall.friendshipId);
                       }
                     }}
-                    className="flex-1 rounded-xl border border-slate-700 bg-canvas px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                    className="flex-1 rounded-xl border border-white/10 bg-canvas px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10"
                   >
                     Decline
                   </button>

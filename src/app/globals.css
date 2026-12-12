@@ -1,3 +1,5 @@
+@import url("https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&display=swap");
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -6,21 +8,109 @@
   color-scheme: dark;
 }
 
+html,
 body {
-  background-color: #090b10;
+  font-family: "Google Sans", system-ui, -apple-system, sans-serif;
+}
+
+body {
+  background: linear-gradient(155deg, #0b0a16 0%, #100e22 52%, #121026 100%);
   color: #f1f5f9;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Subtle ambient background grid for dark slate surfaces */
+/* Deep space / midnight violet ambient grid */
 .bg-campus-grid {
+  background-color: #0b0a16;
   background-image:
-    radial-gradient(circle at 18% 12%, rgba(99, 102, 241, 0.14), transparent 36%),
-    radial-gradient(circle at 82% 18%, rgba(16, 185, 129, 0.1), transparent 34%),
-    linear-gradient(to right, rgba(148, 163, 184, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+    radial-gradient(circle at 15% 10%, rgba(99, 102, 241, 0.2), transparent 38%),
+    radial-gradient(circle at 85% 16%, rgba(168, 85, 247, 0.16), transparent 36%),
+    radial-gradient(circle at 50% 90%, rgba(16, 185, 129, 0.08), transparent 40%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 44px 44px, 44px 44px;
+}
+
+/* Frosted glassmorphism surfaces */
+.glass-panel {
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  background: rgba(22, 20, 44, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 20px 50px -24px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.glass-panel-strong {
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  background: rgba(18, 16, 38, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.glass-dock {
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  background: rgba(16, 14, 34, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    0 20px 45px -15px rgba(0, 0, 0, 0.9),
+    0 0 36px -14px rgba(99, 102, 241, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Uiverse-inspired micro-interactions */
+.uiverse-glow-btn {
+  position: relative;
+  transition: transform 180ms ease, box-shadow 220ms ease, filter 220ms ease;
+  box-shadow:
+    0 10px 26px -10px rgba(99, 102, 241, 0.6),
+    0 0 0 1px rgba(168, 85, 247, 0.35);
+}
+
+.uiverse-glow-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow:
+    0 14px 32px -8px rgba(168, 85, 247, 0.65),
+    0 0 24px -6px rgba(99, 102, 241, 0.55),
+    0 0 0 1px rgba(192, 132, 252, 0.55);
+}
+
+.uiverse-glow-btn:active:not(:disabled) {
+  transform: translateY(0px) scale(0.985);
+}
+
+.uiverse-card-hover {
+  transition: transform 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
+}
+
+.uiverse-card-hover:hover {
+  transform: translateY(-2px);
+  border-color: rgba(139, 92, 246, 0.38);
+  box-shadow:
+    0 20px 44px -22px rgba(0, 0, 0, 0.9),
+    0 0 28px -12px rgba(99, 102, 241, 0.32);
+}
+
+/* Audio wave bar animation */
+@keyframes wave-pulse {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.animate-wave-bar {
+  transform-origin: bottom;
+  animation: wave-pulse 1.15s ease-in-out infinite;
 }
 
 /* Clean custom scrollbar */
@@ -30,14 +120,14 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #090b10;
+  background: #0b0a16;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: rgba(139, 92, 246, 0.28);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: rgba(139, 92, 246, 0.5);
 }
