@@ -9,6 +9,8 @@ export type VibeIntent =
 
 export type MatchScope = "MY_CAMPUS" | "CROSS_COLLEGE" | "OPEN_LOUNGE";
 
+export type MatchModality = "audio" | "text";
+
 export type CrossCollegeRegion = "CITY" | "GLOBAL";
 
 export interface Profile {
@@ -137,6 +139,7 @@ export interface MatchPartner {
 export interface MatchFoundPayload {
   roomId: string;
   isInitiator: boolean;
+  modality?: MatchModality;
   partner: MatchPartner;
 }
 
@@ -181,4 +184,30 @@ export interface PendingFallbackSubmission {
   previewDataUrl: string;
   submittedAt: string;
   is_verified: false;
+}
+
+export interface GroupChatSummary {
+  id: string;
+  name: string;
+  invite_code: string;
+  created_by: string;
+  created_at: string;
+  member_count: number;
+  role: "OWNER" | "MEMBER";
+}
+
+export interface GroupChatMessageRecord {
+  id: string;
+  group_id: string;
+  sender_id: string | null;
+  body: string;
+  created_at: string;
+  sender?: {
+    id: string;
+    full_name: string;
+    username: string;
+    account_type: AccountType;
+    university_name: string | null;
+    is_verified: boolean;
+  } | null;
 }

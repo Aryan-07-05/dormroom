@@ -3,14 +3,23 @@ import { ChatLayout } from "@/components/chat/ChatLayout";
 
 export const dynamic = "force-dynamic";
 
-export default async function ChatPage() {
-  const ctx = await getAuthenticatedLobbyContext();
+export default async function ChatPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ group?: string; invite?: string }>;
+}) {
+  const [ctx, resolvedParams] = await Promise.all([
+    getAuthenticatedLobbyContext(),
+    searchParams,
+  ]);
 
   return (
     <ChatLayout
       profile={ctx.profile}
       friendships={ctx.friendships}
       onlineCount={ctx.globalOnlineCount}
+      initialGroupId={resolvedParams?.group ?? null}
+      initialInviteCode={resolvedParams?.invite ?? null}
     />
   );
 }

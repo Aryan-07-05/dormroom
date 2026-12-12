@@ -4,6 +4,8 @@ export type UserRole = "USER" | "ADMIN";
 
 export type MatchScope = "MY_CAMPUS" | "CROSS_COLLEGE" | "OPEN_LOUNGE";
 
+export type MatchModality = "audio" | "text";
+
 export type CrossCollegeRegion = "CITY" | "GLOBAL";
 
 export type VibeIntent =
@@ -51,6 +53,7 @@ export interface PartnerPayload {
 export interface JoinQueuePayload {
   scope: MatchScope;
   crossCollegeRegion?: CrossCollegeRegion;
+  modality?: MatchModality;
 }
 
 export interface QueuedUser {
@@ -58,6 +61,7 @@ export interface QueuedUser {
   profile: AuthenticatedProfile;
   scope: MatchScope;
   crossCollegeRegion: CrossCollegeRegion;
+  modality: MatchModality;
   joinedAt: number;
   lastPartnerId?: string;
 }
@@ -65,6 +69,7 @@ export interface QueuedUser {
 export interface ActiveRoom {
   roomId: string;
   queueType: "open_lounge" | "student";
+  modality: MatchModality;
   userAId: string;
   userBId: string;
   socketAId: string;

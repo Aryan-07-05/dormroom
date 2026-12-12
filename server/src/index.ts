@@ -14,6 +14,7 @@ import type {
   CrossCollegeRegion,
   DirectCallType,
   JoinQueuePayload,
+  MatchModality,
   MatchScope,
   RuntimeSettings,
 } from "./types";
@@ -393,15 +394,19 @@ async function handleQueueJoin(
   const crossCollegeRegion: CrossCollegeRegion =
     payload?.crossCollegeRegion === "CITY" ? "CITY" : "GLOBAL";
 
+  const modality: MatchModality =
+    payload?.modality === "text" ? "text" : "audio";
+
   const paired = manager.enqueueOrMatch(
     socket.id,
     profile,
     scope,
-    crossCollegeRegion
+    crossCollegeRegion,
+    modality
   );
 
   if (!paired) {
-    socket.emit("queue_joined", { scope, crossCollegeRegion });
+    socket.emit("queue_joined", { scope, crossCollegeRegion, modality });
     return;
   }
 
@@ -415,12 +420,14 @@ async function handleQueueJoin(
   io.to(queuedPartnerSocketId).emit("match_found", {
     roomId: room.roomId,
     isInitiator: true,
+    modality: room.modality,
     partner: toPartnerPayload(room.profileB),
   });
 
   io.to(incomingSocketId).emit("match_found", {
     roomId: room.roomId,
     isInitiator: false,
+    modality: room.modality,
     partner: toPartnerPayload(room.profileA),
   });
 }
@@ -527,6 +534,8 @@ io.on("connection", async (socket) => {
   // Blind-Vibe mutual video unlock signaling
   socket.on("request_video_unlock", (payload: { roomId?: string }) => {
     if (!payload?.roomId) return;
+    const room = manager.getRoomById(payload.roomId);
+    if (!room || room.modality === "text") return;
     if (!runtimeSettings.video_unlock_enabled) {
       socket.emit("socket_error", {
         message: "Video unlock is temporarily paused by moderation.",
@@ -745,6 +754,7 @@ io.on("connection", async (socket) => {
       scope: payload?.scope ?? fallbackConfig.scope,
       crossCollegeRegion:
         payload?.crossCollegeRegion ?? fallbackConfig.crossCollegeRegion,
+      modality: payload?.modality ?? fallbackConfig.modality,
     });
   });
 

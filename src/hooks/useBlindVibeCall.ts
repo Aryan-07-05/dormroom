@@ -16,6 +16,7 @@ interface UseBlindVibeCallOptions {
   roomId: string | null;
   isInitiator: boolean;
   partnerLeft: boolean;
+  enabled?: boolean;
 }
 
 const BLIND_VIBE_DURATION_SECONDS = 60;
@@ -39,6 +40,7 @@ export function useBlindVibeCall({
   roomId,
   isInitiator,
   partnerLeft,
+  enabled = true,
 }: UseBlindVibeCallOptions) {
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -257,7 +259,7 @@ export function useBlindVibeCall({
 
   // 60-second Blind-Vibe countdown timer
   useEffect(() => {
-    if (!roomId || partnerLeft) return;
+    if (!enabled || !roomId || partnerLeft) return;
 
     setSecondsRemaining(BLIND_VIBE_DURATION_SECONDS);
     const interval = setInterval(() => {
@@ -265,7 +267,7 @@ export function useBlindVibeCall({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [roomId, partnerLeft]);
+  }, [enabled, roomId, partnerLeft]);
 
   // Stop media immediately when partner leaves
   useEffect(() => {
@@ -277,7 +279,7 @@ export function useBlindVibeCall({
 
   // Main WebRTC setup, signaling & audio-level metering
   useEffect(() => {
-    if (!socket || !roomId || partnerLeft) {
+    if (!enabled || !socket || !roomId || partnerLeft) {
       return;
     }
 
@@ -690,6 +692,7 @@ export function useBlindVibeCall({
       cleanupCall();
     };
   }, [
+    enabled,
     socket,
     roomId,
     isInitiator,

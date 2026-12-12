@@ -4,6 +4,7 @@ import type {
   AuthenticatedProfile,
   CrossCollegeRegion,
   DirectCallSession,
+  MatchModality,
   MatchScope,
   PartnerPayload,
   QueuedUser,
@@ -53,7 +54,11 @@ export class MatchmakingManager {
   private readonly lastPartnerByUserId = new Map<string, string>();
   private readonly lastQueueConfigByUserId = new Map<
     string,
-    { scope: MatchScope; crossCollegeRegion: CrossCollegeRegion }
+    {
+      scope: MatchScope;
+      crossCollegeRegion: CrossCollegeRegion;
+      modality: MatchModality;
+    }
   >();
   private readonly directCalls = new Map<string, DirectCallSession>();
 
@@ -129,11 +134,13 @@ export class MatchmakingManager {
   getLastQueueConfig(userId: string): {
     scope: MatchScope;
     crossCollegeRegion: CrossCollegeRegion;
+    modality: MatchModality;
   } {
     return (
       this.lastQueueConfigByUserId.get(userId) ?? {
         scope: "MY_CAMPUS",
         crossCollegeRegion: "GLOBAL",
+        modality: "audio",
       }
     );
   }
@@ -159,6 +166,10 @@ export class MatchmakingManager {
     }
 
     if (candidate.scope !== incoming.scope) {
+      return false;
+    }
+
+    if (candidate.modality !== incoming.modality) {
       return false;
     }
 
@@ -206,7 +217,8 @@ export class MatchmakingManager {
     socketId: string,
     profile: AuthenticatedProfile,
     scope: MatchScope,
-    crossCollegeRegion: CrossCollegeRegion = "GLOBAL"
+    crossCollegeRegion: CrossCollegeRegion = "GLOBAL",
+    modality: MatchModality = "audio"
   ): PairedMatch | null {
     // Ensure a user isn't queued twice across sockets or re-queued while in a room
     this.removeFromQueue(socketId);
@@ -216,13 +228,18 @@ export class MatchmakingManager {
       }
     }
 
-    this.lastQueueConfigByUserId.set(profile.id, { scope, crossCollegeRegion });
+    this.lastQueueConfigByUserId.set(profile.id, {
+      scope,
+      crossCollegeRegion,
+      modality,
+    });
 
     const incoming: QueuedUser = {
       socketId,
       profile,
       scope,
       crossCollegeRegion,
+      modality,
       joinedAt: Date.now(),
       lastPartnerId: this.lastPartnerByUserId.get(profile.id),
     };
@@ -251,6 +268,7 @@ export class MatchmakingManager {
     const room: ActiveRoom = {
       roomId,
       queueType: incoming.scope === "OPEN_LOUNGE" ? "open_lounge" : "student",
+      modality: incoming.modality,
       userAId: matchedCandidate.profile.id,
       userBId: incoming.profile.id,
       socketAId: matchedCandidate.socketId,

@@ -10,6 +10,7 @@ import type {
   DirectCallType,
   FriendshipRecord,
   MatchFoundPayload,
+  MatchModality,
   MatchScope,
   RoomChatMessage,
 } from "@/types/database";
@@ -445,7 +446,11 @@ export function useMatchmakingSocket({
   }, [supabase]);
 
   const joinQueue = useCallback(
-    (scope: MatchScope, crossCollegeRegion: CrossCollegeRegion) => {
+    (
+      scope: MatchScope,
+      crossCollegeRegion: CrossCollegeRegion,
+      modality: MatchModality = "audio"
+    ) => {
       if (!socketRef.current?.connected) {
         setConnectionError(
           "Matchmaking server is offline. Start the server on port 4000 and retry."
@@ -455,7 +460,11 @@ export function useMatchmakingSocket({
       setConnectionError(null);
       setPartnerLeftReason(null);
       setQueueState("searching");
-      socketRef.current.emit("join_queue", { scope, crossCollegeRegion });
+      socketRef.current.emit("join_queue", {
+        scope,
+        crossCollegeRegion,
+        modality,
+      });
     },
     []
   );
@@ -491,7 +500,11 @@ export function useMatchmakingSocket({
   );
 
   const skipMatch = useCallback(
-    (scope: MatchScope, crossCollegeRegion: CrossCollegeRegion) => {
+    (
+      scope: MatchScope,
+      crossCollegeRegion: CrossCollegeRegion,
+      modality: MatchModality = "audio"
+    ) => {
       if (!socketRef.current?.connected) return;
       setActiveRoom(null);
       setMessages([]);
@@ -499,7 +512,11 @@ export function useMatchmakingSocket({
       setRoomFriendState("none");
       setIncomingRoomFriendshipId(null);
       setQueueState("searching");
-      socketRef.current.emit("skip_match", { scope, crossCollegeRegion });
+      socketRef.current.emit("skip_match", {
+        scope,
+        crossCollegeRegion,
+        modality,
+      });
     },
     []
   );

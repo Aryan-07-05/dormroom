@@ -1,25 +1,49 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import Link from "next/link";
 import {
+  ArrowRight,
+  Check,
+  Copy,
   FileText,
   Hash,
+  Loader2,
   MessageSquareLock,
   Paperclip,
   Pin,
+  Plus,
   Search,
   Send,
   Smile,
   Users,
 } from "lucide-react";
-import type { FriendshipRecord, Profile } from "@/types/database";
+import { createClient } from "@/lib/supabase/client";
+import type {
+  FriendshipRecord,
+  GroupChatMessageRecord,
+  GroupChatSummary,
+  Profile,
+} from "@/types/database";
 import { DormRoomHeader } from "@/components/layout/DormRoomHeader";
+import {
+  CreateGroupChatModal,
+  JoinGroupChatModal,
+} from "@/components/group-chats/GroupChatModals";
 
 interface ChatLayoutProps {
   profile: Profile;
   friendships: FriendshipRecord[];
   onlineCount: number;
+  initialGroupId?: string | null;
+  initialInviteCode?: string | null;
 }
 
 interface ChannelMessage {
@@ -170,20 +194,162 @@ export function ChatLayout({
   profile,
   friendships,
   onlineCount,
+  initialGroupId = null,
+  initialInviteCode = null,
 }: ChatLayoutProps) {
-  const [activeChannelId, setActiveChannelId] =
-    useState<string>("general-lounge");
+  const supabase = useMemo(() => createClient(), []);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  const [activeTarget, setActiveTarget] = useState<
+    | { kind: "channel"; id: string }
+    | { kind: "group"; id: string }
+  >(
+    initialGroupId
+      ? { kind: "group", id: initialGroupId }
+      : { kind: "channel", id: "general-lounge" }
+  );
+
+  // Public demo channel messages
   const [messagesByChannel, setMessagesByChannel] =
     useState<Record<string, ChannelMessage[]>>(INITIAL_MESSAGES);
+
+  // Real Supabase Friend Group Chats state
+  const [groupChats, setGroupChats] = useState<GroupChatSummary[]>([]);
+  const [groupMessages, setGroupMessages] = useState<GroupChatMessageRecord[]>(
+    []
+  );
+  const [isLoadingGroupMessages, setIsLoadingGroupMessages] = useState(false);
+  const [isSendingGroupMessage, setIsSendingGroupMessage] = useState(false);
+  const [groupError, setGroupError] = useState<string | null>(null);
+  const [copiedInviteCode, setCopiedInviteCode] = useState(false);
+
+  // Modals
+  const [isCreateGroupOpen, setIsCreateGroupOpen] = useState(false);
+  const [isJoinGroupOpen, setIsJoinGroupOpen] = useState(
+    Boolean(initialInviteCode)
+  );
+
   const [draft, setDraft] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [attachedNote, setAttachedNote] = useState<string | null>(null);
 
+  const acceptedFriends = useMemo(
+    () => friendships.filter((f) => f.status === "ACCEPTED"),
+    [friendships]
+  );
+
+  const upsertGroupChat = useCallback((group: GroupChatSummary) => {
+    setGroupChats((prev) => {
+      const idx = prev.findIndex((g) => g.id === group.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = group;
+        return next;
+      }
+      return [group, ...prev];
+    });
+  }, []);
+
+  // Load user's group chats on mount
+  useEffect(() => {
+    let active = true;
+    async function loadGroups() {
+      try {
+        const res = await fetch("/api/group-chats", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { groupChats?: GroupChatSummary[] };
+        if (active && Array.isArray(data.groupChats)) {
+          setGroupChats(data.groupChats);
+        }
+      } catch {
+        // Ignore if table not migrated yet
+      }
+    }
+    void loadGroups();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const fetchGroupMessages = useCallback(async (groupId: string) => {
+    setGroupError(null);
+    try {
+      const res = await fetch(`/api/group-chats/${groupId}/messages`, {
+        cache: "no-store",
+      });
+      const data = (await res.json()) as {
+        messages?: GroupChatMessageRecord[];
+        error?: string;
+      };
+      if (!res.ok) {
+        setGroupError(data.error || "Unable to load group chat messages.");
+        return;
+      }
+      if (Array.isArray(data.messages)) {
+        setGroupMessages(data.messages);
+      }
+    } catch {
+      setGroupError("Could not reach server for group messages.");
+    }
+  }, []);
+
+  // Load messages + subscribe to Supabase Realtime (+ gentle 8s fallback poll) when viewing a Group Chat
+  useEffect(() => {
+    if (activeTarget.kind !== "group") return;
+    const groupId = activeTarget.id;
+
+    let mounted = true;
+    setIsLoadingGroupMessages(true);
+    void fetchGroupMessages(groupId).finally(() => {
+      if (mounted) setIsLoadingGroupMessages(false);
+    });
+
+    const channel = supabase
+      .channel(`group_chat_${groupId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "group_chat_messages",
+          filter: `group_id=eq.${groupId}`,
+        },
+        () => {
+          void fetchGroupMessages(groupId);
+        }
+      )
+      .subscribe();
+
+    const pollInterval = window.setInterval(() => {
+      void fetchGroupMessages(groupId);
+    }, 8000);
+
+    return () => {
+      mounted = false;
+      window.clearInterval(pollInterval);
+      void supabase.removeChannel(channel);
+    };
+  }, [activeTarget, fetchGroupMessages, supabase]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [groupMessages.length, activeTarget]);
+
   const activeChannel =
-    CHANNELS.find((c) => c.id === activeChannelId) ?? CHANNELS[0];
+    CHANNELS.find(
+      (c) =>
+        activeTarget.kind === "channel" && c.id === activeTarget.id
+    ) ?? CHANNELS[0];
+
+  const activeGroup =
+    activeTarget.kind === "group"
+      ? groupChats.find((g) => g.id === activeTarget.id) ?? null
+      : null;
+
   const channelMessages = useMemo(() => {
-    const list = messagesByChannel[activeChannelId] ?? [];
+    if (activeTarget.kind !== "channel") return [];
+    const list = messagesByChannel[activeTarget.id] ?? [];
     const q = searchTerm.trim().toLowerCase();
     if (!q) return list;
     return list.filter(
@@ -191,16 +357,55 @@ export function ChatLayout({
         m.text.toLowerCase().includes(q) ||
         m.senderName.toLowerCase().includes(q)
     );
-  }, [messagesByChannel, activeChannelId, searchTerm]);
+  }, [messagesByChannel, activeTarget, searchTerm]);
 
-  const acceptedFriends = useMemo(
-    () => friendships.filter((f) => f.status === "ACCEPTED"),
-    [friendships]
-  );
+  const filteredGroupMessages = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return groupMessages;
+    return groupMessages.filter(
+      (m) =>
+        m.body.toLowerCase().includes(q) ||
+        (m.sender?.full_name ?? "").toLowerCase().includes(q)
+    );
+  }, [groupMessages, searchTerm]);
 
-  const handleSendMessage = (event: FormEvent) => {
+  const handleSendMessage = async (event: FormEvent) => {
     event.preventDefault();
-    if (!draft.trim() && !attachedNote) return;
+    const trimmed = draft.trim();
+    if (!trimmed && !attachedNote) return;
+
+    if (activeTarget.kind === "group") {
+      if (!trimmed) return;
+      setIsSendingGroupMessage(true);
+      setGroupError(null);
+      try {
+        const res = await fetch(
+          `/api/group-chats/${activeTarget.id}/messages`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ body: trimmed }),
+          }
+        );
+        const data = (await res.json()) as {
+          message?: GroupChatMessageRecord;
+          error?: string;
+        };
+        if (!res.ok || !data.message) {
+          setGroupError(data.error || "Failed to send message.");
+          return;
+        }
+        setGroupMessages((prev) => {
+          if (prev.some((m) => m.id === data.message!.id)) return prev;
+          return [...prev, data.message!];
+        });
+        setDraft("");
+        setShowEmojiPicker(false);
+      } finally {
+        setIsSendingGroupMessage(false);
+      }
+      return;
+    }
 
     const newMessage: ChannelMessage = {
       id: `msg-${Date.now()}`,
@@ -211,7 +416,7 @@ export function ChatLayout({
         hour: "numeric",
         minute: "2-digit",
       }),
-      text: draft.trim() || "Shared a campus note",
+      text: trimmed || "Shared a campus note",
       attachment: attachedNote
         ? {
             title: attachedNote,
@@ -223,7 +428,7 @@ export function ChatLayout({
 
     setMessagesByChannel((prev) => ({
       ...prev,
-      [activeChannelId]: [...(prev[activeChannelId] ?? []), newMessage],
+      [activeTarget.id]: [...(prev[activeTarget.id] ?? []), newMessage],
     }));
     setDraft("");
     setAttachedNote(null);
@@ -231,9 +436,11 @@ export function ChatLayout({
   };
 
   const toggleReaction = (messageId: string, emoji: string) => {
+    if (activeTarget.kind !== "channel") return;
+    const channelId = activeTarget.id;
     setMessagesByChannel((prev) => ({
       ...prev,
-      [activeChannelId]: (prev[activeChannelId] ?? []).map((msg) => {
+      [channelId]: (prev[channelId] ?? []).map((msg) => {
         if (msg.id !== messageId) return msg;
         const existing = msg.reactions.find((r) => r.emoji === emoji);
         if (!existing) {
@@ -258,26 +465,110 @@ export function ChatLayout({
     }));
   };
 
+  const handleCopyGroupInvite = async () => {
+    if (!activeGroup) return;
+    try {
+      const url = `${window.location.origin}/chat?invite=${activeGroup.invite_code}`;
+      await navigator.clipboard.writeText(url);
+      setCopiedInviteCode(true);
+      setTimeout(() => setCopiedInviteCode(false), 2000);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
+
   return (
     <div className="bg-campus-grid flex min-h-screen flex-col">
       <DormRoomHeader profile={profile} onlineCount={onlineCount} />
 
       <div className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 gap-4 px-4 py-5 sm:px-6 lg:grid-cols-12">
-        {/* Left Sidebar: Channels & Direct Messages */}
-        <aside className="glass-panel flex flex-col justify-between rounded-3xl p-4 lg:col-span-3">
+        {/* Left Sidebar: Group Chats, Channels & Direct Messages */}
+        <aside className="glass-panel flex flex-col justify-between rounded-3xl border border-white/[0.07] p-4 lg:col-span-3">
           <div className="space-y-5">
+            {/* Joined Friend Group Chats */}
+            <div>
+              <div className="mb-2 flex items-center justify-between px-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Group Chats
+                </p>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsJoinGroupOpen(true)}
+                    title="Join with invite code"
+                    className="rounded-lg border border-white/10 bg-white/[0.04] p-1 text-slate-300 hover:border-violet-400/40 hover:text-white"
+                  >
+                    <ArrowRight className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsCreateGroupOpen(true)}
+                    title="Create Group Chat"
+                    className="rounded-lg border border-violet-400/30 bg-violet-500/15 p-1 text-violet-200 hover:bg-violet-500/25"
+                  >
+                    <Plus className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+
+              {groupChats.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] p-3 text-[11px] text-slate-400">
+                  No group chats yet. Create one or join via invite code.
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  {groupChats.map((group) => {
+                    const active =
+                      activeTarget.kind === "group" &&
+                      activeTarget.id === group.id;
+                    return (
+                      <button
+                        key={group.id}
+                        type="button"
+                        onClick={() =>
+                          setActiveTarget({ kind: "group", id: group.id })
+                        }
+                        className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition ${
+                          active
+                            ? "border border-violet-400/35 bg-violet-500/20 text-white"
+                            : "text-slate-300 hover:bg-white/[0.04] hover:text-white"
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <Users
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              active ? "text-violet-300" : "text-slate-500"
+                            }`}
+                          />
+                          <span className="truncate">{group.name}</span>
+                        </span>
+                        <span className="ml-2 shrink-0 rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-400">
+                          {group.member_count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Public Channels */}
             <div>
               <p className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 Text Channels
               </p>
               <div className="space-y-1">
                 {CHANNELS.map((ch) => {
-                  const active = ch.id === activeChannelId;
+                  const active =
+                    activeTarget.kind === "channel" &&
+                    activeTarget.id === ch.id;
                   return (
                     <button
                       key={ch.id}
                       type="button"
-                      onClick={() => setActiveChannelId(ch.id)}
+                      onClick={() =>
+                        setActiveTarget({ kind: "channel", id: ch.id })
+                      }
                       className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium transition ${
                         active
                           ? "border border-violet-400/35 bg-violet-500/20 text-white"
@@ -296,6 +587,7 @@ export function ChatLayout({
               </div>
             </div>
 
+            {/* Direct Messages */}
             <div>
               <div className="mb-2 flex items-center justify-between px-2">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -341,20 +633,54 @@ export function ChatLayout({
           </div>
         </aside>
 
-        {/* Center: Channel Message Feed + Frosted Input Bar */}
-        <main className="glass-panel-strong flex min-h-[560px] flex-col overflow-hidden rounded-3xl lg:col-span-6">
+        {/* Center: Group Chat OR Channel Message Feed + Frosted Input Bar */}
+        <main className="glass-panel-strong flex min-h-[560px] flex-col overflow-hidden rounded-3xl border border-white/[0.07] lg:col-span-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-5 py-3.5">
-            <div>
-              <div className="flex items-center gap-2">
-                <Hash className="h-4 w-4 text-violet-300" />
-                <h1 className="text-sm font-bold text-white">
-                  {activeChannel.name}
-                </h1>
+            {activeTarget.kind === "group" && activeGroup ? (
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Users className="h-4 w-4 text-violet-300" />
+                  <h1 className="truncate text-sm font-bold text-white">
+                    {activeGroup.name}
+                  </h1>
+                  <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                    {activeGroup.member_count} members
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
+                  <span>
+                    Invite code:{" "}
+                    <strong className="font-mono text-slate-200">
+                      {activeGroup.invite_code}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyGroupInvite()}
+                    className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold text-violet-200 hover:bg-white/10"
+                  >
+                    {copiedInviteCode ? (
+                      <Check className="h-2.5 w-2.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-2.5 w-2.5" />
+                    )}
+                    {copiedInviteCode ? "Copied link" : "Copy Invite"}
+                  </button>
+                </div>
               </div>
-              <p className="mt-0.5 text-[11px] text-slate-400">
-                {activeChannel.topic}
-              </p>
-            </div>
+            ) : (
+              <div>
+                <div className="flex items-center gap-2">
+                  <Hash className="h-4 w-4 text-violet-300" />
+                  <h1 className="text-sm font-bold text-white">
+                    {activeChannel.name}
+                  </h1>
+                </div>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  {activeChannel.topic}
+                </p>
+              </div>
+            )}
 
             <div className="relative w-full sm:w-48">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
@@ -368,69 +694,133 @@ export function ChatLayout({
             </div>
           </div>
 
+          {groupError && activeTarget.kind === "group" && (
+            <div className="mx-5 mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+              {groupError}
+            </div>
+          )}
+
           <div className="flex-1 space-y-4 overflow-y-auto p-5">
-            {channelMessages.map((msg) => (
-              <div
-                key={msg.id}
-                className="flex items-start gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.03] p-3.5"
-              >
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500/70 to-violet-500/70 text-xs font-bold text-white">
-                  {msg.initials}
+            {activeTarget.kind === "group" ? (
+              isLoadingGroupMessages ? (
+                <div className="flex h-48 items-center justify-center">
+                  <Loader2 className="h-6 w-6 animate-spin text-violet-400" />
                 </div>
-
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold text-white">
-                      {msg.senderName}
-                    </span>
-                    <span className="rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-200">
-                      {msg.senderRole}
-                    </span>
-                    <span className="text-[10px] text-slate-500">
-                      {msg.timestamp}
-                    </span>
-                  </div>
-
-                  <p className="text-xs leading-relaxed text-slate-200">
-                    {msg.text}
+              ) : filteredGroupMessages.length === 0 ? (
+                <div className="flex h-48 flex-col items-center justify-center text-center">
+                  <Users className="mb-2 h-7 w-7 text-violet-400/70" />
+                  <p className="text-xs font-semibold text-white">
+                    Welcome to {activeGroup?.name ?? "Group Chat"}
                   </p>
-
-                  {msg.attachment && (
-                    <div className="inline-flex items-center gap-2.5 rounded-xl border border-violet-400/25 bg-violet-500/10 px-3 py-2 text-xs">
-                      <FileText className="h-4 w-4 text-violet-300" />
-                      <div>
-                        <p className="font-semibold text-white">
-                          {msg.attachment.title}
-                        </p>
-                        <p className="text-[10px] text-slate-400">
-                          {msg.attachment.subtitle}
+                  <p className="mt-1 max-w-xs text-[11px] text-slate-400">
+                    Share the invite code above or send the first message below.
+                  </p>
+                </div>
+              ) : (
+                filteredGroupMessages.map((msg) => {
+                  const senderName = msg.sender?.full_name || "DormRoom Member";
+                  const badge =
+                    msg.sender?.is_verified &&
+                    msg.sender?.account_type !== "OPEN_GUEST" &&
+                    msg.sender?.university_name
+                      ? msg.sender.university_name
+                      : "Open Lounge";
+                  return (
+                    <div
+                      key={msg.id}
+                      className="flex items-start gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.03] p-3.5"
+                    >
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500/70 to-violet-500/70 text-xs font-bold text-white">
+                        {senderName.slice(0, 2).toUpperCase()}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-bold text-white">
+                            {senderName}
+                          </span>
+                          <span className="rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-200">
+                            {badge}
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            {new Date(msg.created_at).toLocaleTimeString([], {
+                              hour: "numeric",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                        </div>
+                        <p className="text-xs leading-relaxed text-slate-200">
+                          {msg.body}
                         </p>
                       </div>
                     </div>
-                  )}
+                  );
+                })
+              )
+            ) : (
+              channelMessages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className="flex items-start gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.03] p-3.5"
+                >
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500/70 to-violet-500/70 text-xs font-bold text-white">
+                    {msg.initials}
+                  </div>
 
-                  {msg.reactions.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {msg.reactions.map((r) => (
-                        <button
-                          key={r.emoji}
-                          type="button"
-                          onClick={() => toggleReaction(msg.id, r.emoji)}
-                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition ${
-                            r.reacted
-                              ? "border-violet-400/50 bg-violet-500/25 text-white"
-                              : "border-white/10 bg-white/[0.04] text-slate-300 hover:border-white/25"
-                          }`}
-                        >
-                          <span>{r.emoji}</span>
-                          <span>{r.count}</span>
-                        </button>
-                      ))}
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-white">
+                        {msg.senderName}
+                      </span>
+                      <span className="rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-200">
+                        {msg.senderRole}
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        {msg.timestamp}
+                      </span>
                     </div>
-                  )}
+
+                    <p className="text-xs leading-relaxed text-slate-200">
+                      {msg.text}
+                    </p>
+
+                    {msg.attachment && (
+                      <div className="inline-flex items-center gap-2.5 rounded-xl border border-violet-400/25 bg-violet-500/10 px-3 py-2 text-xs">
+                        <FileText className="h-4 w-4 text-violet-300" />
+                        <div>
+                          <p className="font-semibold text-white">
+                            {msg.attachment.title}
+                          </p>
+                          <p className="text-[10px] text-slate-400">
+                            {msg.attachment.subtitle}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    {msg.reactions.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {msg.reactions.map((r) => (
+                          <button
+                            key={r.emoji}
+                            type="button"
+                            onClick={() => toggleReaction(msg.id, r.emoji)}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition ${
+                              r.reacted
+                                ? "border-violet-400/50 bg-violet-500/25 text-white"
+                                : "border-white/10 bg-white/[0.04] text-slate-300 hover:border-white/25"
+                            }`}
+                          >
+                            <span>{r.emoji}</span>
+                            <span>{r.count}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
+            <div ref={messagesEndRef} />
           </div>
 
           {/* Bottom Frosted Chat Input Bar */}
@@ -453,7 +843,7 @@ export function ChatLayout({
               </div>
             )}
 
-            {attachedNote && (
+            {attachedNote && activeTarget.kind === "channel" && (
               <div className="mb-2 inline-flex items-center gap-2 rounded-xl border border-violet-400/30 bg-violet-500/15 px-3 py-1 text-xs text-violet-200">
                 <FileText className="h-3.5 w-3.5" />
                 <span>{attachedNote}</span>
@@ -462,13 +852,13 @@ export function ChatLayout({
                   onClick={() => setAttachedNote(null)}
                   className="text-slate-300 hover:text-white"
                 >
-                  ×
+                  &times;
                 </button>
               </div>
             )}
 
             <form
-              onSubmit={handleSendMessage}
+              onSubmit={(e) => void handleSendMessage(e)}
               className="flex items-center gap-2"
             >
               <button
@@ -480,29 +870,42 @@ export function ChatLayout({
                 <Smile className="h-4 w-4" />
               </button>
 
-              <button
-                type="button"
-                onClick={() => setAttachedNote("Lecture_Notes_Snippet.pdf")}
-                className="rounded-xl border border-white/10 bg-white/[0.04] p-2.5 text-slate-300 hover:border-violet-400/40 hover:text-white"
-                title="Attach study note"
-              >
-                <Paperclip className="h-4 w-4" />
-              </button>
+              {activeTarget.kind === "channel" && (
+                <button
+                  type="button"
+                  onClick={() => setAttachedNote("Lecture_Notes_Snippet.pdf")}
+                  className="rounded-xl border border-white/10 bg-white/[0.04] p-2.5 text-slate-300 hover:border-violet-400/40 hover:text-white"
+                  title="Attach study note"
+                >
+                  <Paperclip className="h-4 w-4" />
+                </button>
+              )}
 
               <input
                 type="text"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder={`Message #${activeChannel.name}...`}
+                placeholder={
+                  activeTarget.kind === "group" && activeGroup
+                    ? `Message ${activeGroup.name}...`
+                    : `Message #${activeChannel.name}...`
+                }
+                maxLength={1000}
                 className="flex-1 rounded-xl border border-white/10 bg-white/[0.05] px-4 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none"
               />
 
               <button
                 type="submit"
-                disabled={!draft.trim() && !attachedNote}
+                disabled={
+                  isSendingGroupMessage || (!draft.trim() && !attachedNote)
+                }
                 className="uiverse-glow-btn inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
               >
-                <Send className="h-3.5 w-3.5" />
+                {isSendingGroupMessage ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
                 <span className="hidden sm:inline">Send</span>
               </button>
             </form>
@@ -510,7 +913,7 @@ export function ChatLayout({
         </main>
 
         {/* Right Sidebar: Online Members & Pinned Resources */}
-        <aside className="glass-panel flex flex-col gap-5 rounded-3xl p-4 lg:col-span-3">
+        <aside className="glass-panel flex flex-col gap-5 rounded-3xl border border-white/[0.07] p-4 lg:col-span-3">
           <div>
             <div className="mb-3 flex items-center justify-between">
               <h2 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
@@ -568,6 +971,26 @@ export function ChatLayout({
           </div>
         </aside>
       </div>
+
+      <CreateGroupChatModal
+        isOpen={isCreateGroupOpen}
+        acceptedFriends={acceptedFriends}
+        onClose={() => setIsCreateGroupOpen(false)}
+        onCreated={(group) => {
+          upsertGroupChat(group);
+          setActiveTarget({ kind: "group", id: group.id });
+        }}
+      />
+
+      <JoinGroupChatModal
+        isOpen={isJoinGroupOpen}
+        initialInviteCode={initialInviteCode ?? ""}
+        onClose={() => setIsJoinGroupOpen(false)}
+        onJoined={(group) => {
+          upsertGroupChat(group);
+          setActiveTarget({ kind: "group", id: group.id });
+        }}
+      />
     </div>
   );
 }
