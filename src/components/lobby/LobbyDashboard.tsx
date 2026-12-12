@@ -614,7 +614,7 @@ export function LobbyDashboard({
                     <div className="relative flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/10 px-3 py-1 text-[11px] font-medium text-violet-200">
                         <Sparkles className="h-3 w-3" />
-                        {profile.vibe_intent}
+                        {profile.vibe_intent ?? "Open to Chat"}
                       </span>
 
                       <span className="text-xs font-medium text-emerald-400">

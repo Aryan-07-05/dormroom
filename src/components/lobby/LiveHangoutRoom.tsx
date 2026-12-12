@@ -378,10 +378,12 @@ export function LiveHangoutRoom({
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-0.5 text-[11px] font-medium text-violet-200">
-              <Sparkles className="h-3 w-3" />
-              {partner.vibe_intent}
-            </span>
+            {partner.vibe_intent && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-0.5 text-[11px] font-medium text-violet-200">
+                <Sparkles className="h-3 w-3" />
+                {partner.vibe_intent}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setIsReportOpen((prev) => !prev)}

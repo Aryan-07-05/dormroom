@@ -27,9 +27,18 @@ export interface Profile {
   city: string;
   country: string;
   major_or_stream: string | null;
+  major?: string | null;
+  academic_year?: string | null;
+  bio?: string | null;
+  campus_or_dorm?: string | null;
   graduation_year: number | null;
   interests: string[];
-  vibe_intent: VibeIntent;
+  target_year?: string | null;
+  dorm_preference?: string | null;
+  open_topics?: string | null;
+  vibe_intent: VibeIntent | null;
+  github_handle?: string | null;
+  spotify_handle?: string | null;
   is_verified: boolean;
   is_online?: boolean;
   created_at?: string;
@@ -109,7 +118,7 @@ export interface FriendPeerSummary {
   account_type: AccountType;
   university_name: string | null;
   city: string;
-  vibe_intent: VibeIntent;
+  vibe_intent: VibeIntent | null;
   is_verified: boolean;
   is_online: boolean;
 }
@@ -132,7 +141,7 @@ export interface MatchPartner {
   city: string;
   major_or_stream: string | null;
   interests: string[];
-  vibe_intent: VibeIntent;
+  vibe_intent: VibeIntent | null;
   is_verified: boolean;
 }
 
