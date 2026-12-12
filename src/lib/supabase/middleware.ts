@@ -37,11 +37,12 @@ export async function updateSession(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const isLobbyRoute = pathname.startsWith("/lobby");
   const isOnboardingRoute = pathname.startsWith("/onboarding");
+  const isAdminRoute = pathname.startsWith("/admin");
 
-  const redirectWithCookies = (targetPath: string) => {
+  const redirectWithCookies = (targetPath: string, errorCode?: string) => {
     const url = request.nextUrl.clone();
     url.pathname = targetPath;
-    url.search = "";
+    url.search = errorCode ? `?error=${encodeURIComponent(errorCode)}` : "";
     const redirectResponse = NextResponse.redirect(url);
     supabaseResponse.cookies.getAll().forEach((cookie) => {
       redirectResponse.cookies.set(cookie.name, cookie.value, cookie);
@@ -50,23 +51,43 @@ export async function updateSession(request: NextRequest) {
   };
 
   if (!user) {
-    if (isLobbyRoute || isOnboardingRoute) {
+    if (isLobbyRoute || isOnboardingRoute || isAdminRoute) {
       return redirectWithCookies("/");
     }
     return supabaseResponse;
   }
 
-  // Fetch verification & onboarding status for authenticated users on guarded routes or landing page.
-  if (isLobbyRoute || isOnboardingRoute || pathname === "/") {
+  // Fetch verification, onboarding & moderation status for authenticated users on guarded routes.
+  if (isLobbyRoute || isOnboardingRoute || isAdminRoute || pathname === "/") {
     const { data: profile } = await supabase
       .from("profiles")
-      .select("id, is_verified, account_type")
+      .select("id, is_verified, account_type, role, is_banned, suspended_until")
       .eq("id", user.id)
       .maybeSingle();
+
+    const isRestricted = Boolean(
+      profile?.is_banned ||
+        (profile?.suspended_until &&
+          Date.parse(profile.suspended_until) > Date.now())
+    );
+
+    if (isRestricted) {
+      if (isLobbyRoute || isOnboardingRoute || isAdminRoute) {
+        return redirectWithCookies("/", "account_restricted");
+      }
+      return supabaseResponse;
+    }
 
     const hasLobbyAccess = Boolean(
       profile && (profile.is_verified || profile.account_type === "OPEN_GUEST")
     );
+
+    if (isAdminRoute) {
+      if (!profile || profile.role !== "ADMIN") {
+        return redirectWithCookies("/lobby");
+      }
+      return supabaseResponse;
+    }
 
     if (isLobbyRoute) {
       if (!profile) {

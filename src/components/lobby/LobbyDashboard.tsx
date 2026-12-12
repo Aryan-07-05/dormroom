@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Building2,
@@ -11,6 +12,7 @@ import {
   MapPin,
   PhoneIncoming,
   Radar,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Users,
@@ -25,6 +27,7 @@ import {
 } from "@/hooks/useMatchmakingSocket";
 import { createClient } from "@/lib/supabase/client";
 import type {
+  AppRuntimeSettings,
   CrossCollegeRegion,
   FriendshipRecord,
   MatchScope,
@@ -40,12 +43,14 @@ interface LobbyDashboardProps {
   initialFriendships: FriendshipRecord[];
   campusOnlineCount: number;
   globalOnlineCount: number;
+  initialRuntimeSettings: AppRuntimeSettings;
 }
 
 export function LobbyDashboard({
   profile,
   initialFriendships,
   globalOnlineCount,
+  initialRuntimeSettings,
 }: LobbyDashboardProps) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -105,12 +110,18 @@ export function LobbyDashboard({
     []
   );
 
+  const handleForceDisconnect = useCallback(() => {
+    router.push("/?error=account_restricted");
+    router.refresh();
+  }, [router]);
+
   const {
     socket,
     isConnected,
     connectionError,
     onlineCount,
     onlineUserIds,
+    runtimeSettings,
     queueState,
     activeRoom,
     messages,
@@ -132,11 +143,17 @@ export function LobbyDashboard({
     clearDirectCallNotice,
   } = useMatchmakingSocket({
     initialOnlineCount: globalOnlineCount,
+    initialRuntimeSettings,
     existingFriendships: friendships,
     onFriendRequestSent: upsertFriendship,
     onFriendRequestReceived: upsertFriendship,
     onFriendRequestAccepted: handleFriendAcceptedEvent,
+    onForceDisconnect: handleForceDisconnect,
   });
+
+  const isSelectedScopeDisabled =
+    (scope === "OPEN_LOUNGE" && !runtimeSettings.open_lounge_enabled) ||
+    (scope !== "OPEN_LOUNGE" && !runtimeSettings.student_lounge_enabled);
 
   const pendingIncomingCount = friendships.filter(
     (item) => item.status === "PENDING" && item.addressee_id === profile.id
@@ -271,6 +288,17 @@ export function LobbyDashboard({
               <span>{isOnline ? "Online" : "Away"}</span>
             </button>
 
+            {/* Admin console quick link (admins only) */}
+            {profile.role === "ADMIN" && (
+              <Link
+                href="/admin"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/20"
+              >
+                <ShieldAlert className="h-3.5 w-3.5 text-rose-400" />
+                <span>Admin</span>
+              </Link>
+            )}
+
             {/* Mobile Friends Drawer Trigger */}
             <button
               type="button"
@@ -338,6 +366,7 @@ export function LobbyDashboard({
                 partnerLeftReason={partnerLeftReason}
                 roomFriendState={roomFriendState}
                 incomingFriendshipId={incomingRoomFriendshipId}
+                videoUnlockEnabled={runtimeSettings.video_unlock_enabled}
                 onSendMessage={sendMessage}
                 onSendFriendRequest={sendFriendRequest}
                 onAcceptFriendRequest={acceptFriendRequest}
@@ -497,14 +526,24 @@ export function LobbyDashboard({
                         </div>
 
                         <div className="pt-2">
-                          <button
-                            type="button"
-                            onClick={() => joinQueue(scope, crossCollegeRegion)}
-                            className="group inline-flex w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-indigo-500 via-indigo-500 to-emerald-500 px-6 py-4 text-base font-bold text-white shadow-glow transition hover:brightness-110 active:scale-[0.99] sm:w-auto sm:min-w-[320px]"
-                          >
-                            <Headphones className="h-5 w-5 transition group-hover:scale-110" />
-                            <span>Start Blind-Vibe Audio Chat</span>
-                          </button>
+                          {isSelectedScopeDisabled ? (
+                            <div className="mx-auto max-w-md rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-200">
+                              {scope === "OPEN_LOUNGE"
+                                ? "Open Lounge matchmaking is temporarily paused by moderation."
+                                : "Student Lounge matchmaking is temporarily paused by moderation."}
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                joinQueue(scope, crossCollegeRegion)
+                              }
+                              className="group inline-flex w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-indigo-500 via-indigo-500 to-emerald-500 px-6 py-4 text-base font-bold text-white shadow-glow transition hover:brightness-110 active:scale-[0.99] sm:w-auto sm:min-w-[320px]"
+                            >
+                              <Headphones className="h-5 w-5 transition group-hover:scale-110" />
+                              <span>Start Blind-Vibe Audio Chat</span>
+                            </button>
+                          )}
                         </div>
                       </>
                     ) : (

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { createClient } from "@/lib/supabase/client";
 import type {
+  AppRuntimeSettings,
   CrossCollegeRegion,
   DirectCallPeer,
   DirectCallType,
@@ -42,10 +43,12 @@ export interface FriendAcceptedEventPayload {
 
 interface UseMatchmakingSocketOptions {
   initialOnlineCount: number;
+  initialRuntimeSettings?: AppRuntimeSettings;
   existingFriendships: FriendshipRecord[];
   onFriendRequestSent?: (friendship: FriendshipRecord) => void;
   onFriendRequestReceived?: (friendship: FriendshipRecord) => void;
   onFriendRequestAccepted?: (payload: FriendAcceptedEventPayload) => void;
+  onForceDisconnect?: (reason: string) => void;
 }
 
 const SOCKET_URL =
@@ -53,10 +56,12 @@ const SOCKET_URL =
 
 export function useMatchmakingSocket({
   initialOnlineCount,
+  initialRuntimeSettings,
   existingFriendships,
   onFriendRequestSent,
   onFriendRequestReceived,
   onFriendRequestAccepted,
+  onForceDisconnect,
 }: UseMatchmakingSocketOptions) {
   const supabase = useMemo(() => createClient(), []);
   const socketRef = useRef<Socket | null>(null);
@@ -66,6 +71,14 @@ export function useMatchmakingSocket({
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [onlineCount, setOnlineCount] = useState<number>(initialOnlineCount);
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
+  const [runtimeSettings, setRuntimeSettings] = useState<AppRuntimeSettings>(
+    initialRuntimeSettings ?? {
+      id: 1,
+      open_lounge_enabled: true,
+      student_lounge_enabled: true,
+      video_unlock_enabled: true,
+    }
+  );
   const [queueState, setQueueState] = useState<QueueState>("idle");
   const [activeRoom, setActiveRoom] = useState<MatchFoundPayload | null>(null);
   const [messages, setMessages] = useState<RoomChatMessage[]>([]);
@@ -98,11 +111,13 @@ export function useMatchmakingSocket({
     onFriendRequestSent,
     onFriendRequestReceived,
     onFriendRequestAccepted,
+    onForceDisconnect,
   });
   callbacksRef.current = {
     onFriendRequestSent,
     onFriendRequestReceived,
     onFriendRequestAccepted,
+    onForceDisconnect,
   };
 
   useEffect(() => {
@@ -258,7 +273,60 @@ export function useMatchmakingSocket({
       socket.on("socket_error", (payload: { message?: string }) => {
         if (!mounted || !payload?.message) return;
         setConnectionError(payload.message);
+        setQueueState((prev) => (prev === "searching" ? "idle" : prev));
       });
+
+      socket.on(
+        "runtime_settings",
+        (payload: Partial<AppRuntimeSettings>) => {
+          if (!mounted || !payload) return;
+          setRuntimeSettings((prev) => ({
+            ...prev,
+            open_lounge_enabled:
+              typeof payload.open_lounge_enabled === "boolean"
+                ? payload.open_lounge_enabled
+                : prev.open_lounge_enabled,
+            student_lounge_enabled:
+              typeof payload.student_lounge_enabled === "boolean"
+                ? payload.student_lounge_enabled
+                : prev.student_lounge_enabled,
+            video_unlock_enabled:
+              typeof payload.video_unlock_enabled === "boolean"
+                ? payload.video_unlock_enabled
+                : prev.video_unlock_enabled,
+          }));
+        }
+      );
+
+      socket.on(
+        "room_closed_by_admin",
+        (payload: { roomId?: string; reason?: string }) => {
+          if (!mounted) return;
+          setActiveRoom(null);
+          setMessages([]);
+          setPartnerLeftReason(null);
+          setRoomFriendState("none");
+          setIncomingRoomFriendshipId(null);
+          setQueueState("idle");
+          setConnectionError(
+            payload?.reason || "This room was closed by a moderator."
+          );
+        }
+      );
+
+      socket.on(
+        "force_disconnect",
+        (payload: { reason?: string }) => {
+          if (!mounted) return;
+          const reason =
+            payload?.reason || "Your session was closed by moderation.";
+          setActiveRoom(null);
+          setMessages([]);
+          setQueueState("idle");
+          setConnectionError(reason);
+          callbacksRef.current.onForceDisconnect?.(reason);
+        }
+      );
 
       // Direct Friend Vault call events
       socket.on(
@@ -518,6 +586,7 @@ export function useMatchmakingSocket({
     connectionError,
     onlineCount,
     onlineUserIds,
+    runtimeSettings,
     queueState,
     activeRoom,
     messages,

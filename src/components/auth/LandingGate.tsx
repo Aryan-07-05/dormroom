@@ -26,11 +26,13 @@ import { FallbackVerificationModal } from "@/components/auth/FallbackVerificatio
 interface LandingGateProps {
   initialError?: string | null;
   pendingProfileUniversity?: string | null;
+  restrictedNotice?: string | null;
 }
 
 export function LandingGate({
   initialError,
   pendingProfileUniversity,
+  restrictedNotice,
 }: LandingGateProps) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -273,7 +275,29 @@ export function LandingGate({
           {/* Right Auth Gate Card */}
           <div className="lg:col-span-5">
             <div className="rounded-3xl border border-slate-800 bg-surface/95 p-6 shadow-2xl backdrop-blur sm:p-7">
-              {pendingProfileUniversity ? (
+              {restrictedNotice ? (
+                <div className="space-y-4">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-rose-500/30 bg-rose-500/10 px-3 py-1 text-xs font-medium text-rose-300">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span>Account Restricted</span>
+                  </div>
+                  <h2 className="text-xl font-bold text-white">
+                    Lobby access unavailable
+                  </h2>
+                  <p className="text-sm leading-relaxed text-slate-300">
+                    {restrictedNotice}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleSignOutPending}
+                    disabled={isSigningOut}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-800 px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-slate-800"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    Sign out
+                  </button>
+                </div>
+              ) : pendingProfileUniversity ? (
                 <div className="space-y-4">
                   <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">
                     <Clock className="h-3.5 w-3.5" />

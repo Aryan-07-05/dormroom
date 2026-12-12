@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import type {
+  AppRuntimeSettings,
   FriendPeerSummary,
   FriendshipRecord,
   Profile,
@@ -36,6 +37,16 @@ export default async function LobbyPage() {
     redirect("/onboarding");
   }
 
+  const isRestricted = Boolean(
+    profileData.is_banned ||
+      (profileData.suspended_until &&
+        Date.parse(profileData.suspended_until) > Date.now())
+  );
+
+  if (isRestricted) {
+    redirect("/?error=account_restricted");
+  }
+
   const hasLobbyAccess =
     profileData.is_verified || profileData.account_type === "OPEN_GUEST";
 
@@ -44,6 +55,21 @@ export default async function LobbyPage() {
   }
 
   const profile = profileData as Profile;
+
+  const { data: settingsRow } = await supabase
+    .from("app_runtime_settings")
+    .select("*")
+    .eq("id", 1)
+    .maybeSingle();
+
+  const initialRuntimeSettings: AppRuntimeSettings = settingsRow
+    ? (settingsRow as AppRuntimeSettings)
+    : {
+        id: 1,
+        open_lounge_enabled: true,
+        student_lounge_enabled: true,
+        video_unlock_enabled: true,
+      };
 
   // Fetch friendships involving this student
   const { data: rawFriendships } = await supabase
@@ -116,6 +142,7 @@ export default async function LobbyPage() {
       initialFriendships={hydratedFriendships}
       campusOnlineCount={Math.max(1, campusCount ?? 1)}
       globalOnlineCount={Math.max(1, globalCount ?? 1)}
+      initialRuntimeSettings={initialRuntimeSettings}
     />
   );
 }

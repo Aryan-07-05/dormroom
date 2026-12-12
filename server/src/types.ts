@@ -1,5 +1,7 @@
 export type AccountType = "STUDENT" | "OPEN_GUEST";
 
+export type UserRole = "USER" | "ADMIN";
+
 export type MatchScope = "MY_CAMPUS" | "CROSS_COLLEGE" | "OPEN_LOUNGE";
 
 export type CrossCollegeRegion = "CITY" | "GLOBAL";
@@ -9,11 +11,20 @@ export type VibeIntent =
   | "Study & Projects"
   | "Open to Dating";
 
+export interface RuntimeSettings {
+  open_lounge_enabled: boolean;
+  student_lounge_enabled: boolean;
+  video_unlock_enabled: boolean;
+}
+
 export interface AuthenticatedProfile {
   id: string;
   full_name: string;
   username: string;
   account_type: AccountType;
+  role?: UserRole;
+  is_banned?: boolean;
+  suspended_until?: string | null;
   university_name: string | null;
   university_domain: string | null;
   city: string;
@@ -53,6 +64,7 @@ export interface QueuedUser {
 
 export interface ActiveRoom {
   roomId: string;
+  queueType: "open_lounge" | "student";
   userAId: string;
   userBId: string;
   socketAId: string;

@@ -15,6 +15,7 @@ import type {
   DirectCallType,
   JoinQueuePayload,
   MatchScope,
+  RuntimeSettings,
 } from "./types";
 
 const PORT = Number(process.env.PORT ?? 4000);
@@ -35,11 +36,170 @@ app.use(express.json());
 
 const manager = new MatchmakingManager();
 
+let runtimeSettings: RuntimeSettings = {
+  open_lounge_enabled: true,
+  student_lounge_enabled: true,
+  video_unlock_enabled: true,
+};
+
+async function loadInitialRuntimeSettings() {
+  try {
+    const { data } = await supabaseAdmin
+      .from("app_runtime_settings")
+      .select("open_lounge_enabled, student_lounge_enabled, video_unlock_enabled")
+      .eq("id", 1)
+      .maybeSingle();
+
+    if (data) {
+      runtimeSettings = {
+        open_lounge_enabled: Boolean(data.open_lounge_enabled),
+        student_lounge_enabled: Boolean(data.student_lounge_enabled),
+        video_unlock_enabled: Boolean(data.video_unlock_enabled),
+      };
+    }
+  } catch {
+    // Keep defaults if migration table has not been applied yet
+  }
+}
+
+void loadInitialRuntimeSettings();
+
+function isProfileRestricted(profile: {
+  is_banned?: boolean | null;
+  suspended_until?: string | null;
+}): boolean {
+  if (profile.is_banned) return true;
+  if (profile.suspended_until) {
+    const until = Date.parse(profile.suspended_until);
+    if (!Number.isNaN(until) && until > Date.now()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function verifyAdminInternalSecret(provided: unknown): boolean {
+  const expected = process.env.ADMIN_INTERNAL_SECRET;
+  if (!expected || typeof provided !== "string" || !provided) return false;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 app.get("/health", (_req, res) => {
   res.json({
     status: "ok",
     onlineCount: manager.getOnlineUserCount(),
+    settings: runtimeSettings,
   });
+});
+
+app.post("/internal/admin/action", (req, res) => {
+  if (!process.env.ADMIN_INTERNAL_SECRET) {
+    res.status(503).json({
+      ok: false,
+      error: "ADMIN_INTERNAL_SECRET is not configured on matchmaking server.",
+    });
+    return;
+  }
+
+  const providedSecret = req.headers["x-admin-internal-secret"];
+  if (!verifyAdminInternalSecret(providedSecret)) {
+    res.status(401).json({ ok: false, error: "Unauthorized internal admin request." });
+    return;
+  }
+
+  const body = (req.body ?? {}) as {
+    action?: string;
+    userId?: string;
+    roomId?: string;
+    reason?: string;
+    settings?: Partial<RuntimeSettings>;
+  };
+
+  if (body.action === "list_rooms") {
+    res.json({
+      ok: true,
+      rooms: manager.listActiveRooms(),
+      onlineCount: manager.getOnlineUserCount(),
+      settings: runtimeSettings,
+    });
+    return;
+  }
+
+  if (body.action === "kick_user" && body.userId) {
+    const socketIds = manager.getSocketsForUser(body.userId);
+    for (const sid of socketIds) {
+      const targetSocket = io.sockets.sockets.get(sid);
+      if (targetSocket) {
+        tearDownAndNotifyPartner(targetSocket, "disconnected", false);
+        manager.removeFromQueue(sid);
+        targetSocket.emit("force_disconnect", {
+          reason: body.reason || "Your session was closed by moderation.",
+        });
+        targetSocket.disconnect(true);
+      }
+    }
+
+    const userCalls = manager.getDirectCallsForUser(body.userId);
+    for (const session of userCalls) {
+      manager.removeDirectCall(session.friendshipId);
+      const otherId =
+        session.callerId === body.userId ? session.calleeId : session.callerId;
+      emitToUser(otherId, "direct_call_end", {
+        friendshipId: session.friendshipId,
+        endedBy: body.userId,
+      });
+    }
+
+    res.json({ ok: true, disconnectedSockets: socketIds.length });
+    return;
+  }
+
+  if (body.action === "close_room" && body.roomId) {
+    const closed = manager.closeRoomById(body.roomId);
+    if (!closed) {
+      res.json({ ok: true, closed: false });
+      return;
+    }
+
+    const closePayload = {
+      roomId: closed.roomId,
+      reason: body.reason || "This room was closed by a moderator.",
+    };
+
+    io.sockets.sockets.get(closed.socketAId)?.leave(closed.roomId);
+    io.sockets.sockets.get(closed.socketBId)?.leave(closed.roomId);
+    emitToUser(closed.userAId, "room_closed_by_admin", closePayload);
+    emitToUser(closed.userBId, "room_closed_by_admin", closePayload);
+
+    res.json({ ok: true, closed: true });
+    return;
+  }
+
+  if (body.action === "sync_settings" && body.settings) {
+    runtimeSettings = {
+      open_lounge_enabled:
+        typeof body.settings.open_lounge_enabled === "boolean"
+          ? body.settings.open_lounge_enabled
+          : runtimeSettings.open_lounge_enabled,
+      student_lounge_enabled:
+        typeof body.settings.student_lounge_enabled === "boolean"
+          ? body.settings.student_lounge_enabled
+          : runtimeSettings.student_lounge_enabled,
+      video_unlock_enabled:
+        typeof body.settings.video_unlock_enabled === "boolean"
+          ? body.settings.video_unlock_enabled
+          : runtimeSettings.video_unlock_enabled,
+    };
+
+    io.emit("runtime_settings", runtimeSettings);
+    res.json({ ok: true, settings: runtimeSettings });
+    return;
+  }
+
+  res.status(400).json({ ok: false, error: "Unsupported admin action." });
 });
 
 const httpServer = http.createServer(app);
@@ -83,13 +243,17 @@ io.use(async (socket, next) => {
     const { data: profile, error: profileError } = await supabaseAdmin
       .from("profiles")
       .select(
-        "id, full_name, username, account_type, university_name, university_domain, city, country, major_or_stream, interests, vibe_intent, is_verified"
+        "id, full_name, username, account_type, role, is_banned, suspended_until, university_name, university_domain, city, country, major_or_stream, interests, vibe_intent, is_verified"
       )
       .eq("id", user.id)
       .maybeSingle();
 
     if (profileError || !profile) {
       return next(new Error("Profile not found."));
+    }
+
+    if (isProfileRestricted(profile)) {
+      return next(new Error("Your account is currently suspended or banned."));
     }
 
     const hasLobbyAccess =
@@ -178,11 +342,26 @@ function toPeerSummary(profile: AuthenticatedProfile) {
   };
 }
 
-function handleQueueJoin(
+async function handleQueueJoin(
   socket: Socket,
   profile: AuthenticatedProfile,
   payload?: JoinQueuePayload
 ) {
+  // Enforce fresh ban/suspension check against Supabase on every queue entry
+  const { data: freshStatus } = await supabaseAdmin
+    .from("profiles")
+    .select("is_banned, suspended_until")
+    .eq("id", profile.id)
+    .maybeSingle();
+
+  if (freshStatus && isProfileRestricted(freshStatus)) {
+    socket.emit("force_disconnect", {
+      reason: "Your account is currently suspended or banned.",
+    });
+    socket.disconnect(true);
+    return;
+  }
+
   const isOpenGuest =
     profile.account_type === "OPEN_GUEST" || !profile.is_verified;
 
@@ -195,6 +374,20 @@ function handleQueueJoin(
 
   if (isOpenGuest) {
     scope = "OPEN_LOUNGE";
+  }
+
+  if (scope === "OPEN_LOUNGE" && !runtimeSettings.open_lounge_enabled) {
+    socket.emit("socket_error", {
+      message: "Open Lounge matchmaking is temporarily paused by moderation.",
+    });
+    return;
+  }
+
+  if (scope !== "OPEN_LOUNGE" && !runtimeSettings.student_lounge_enabled) {
+    socket.emit("socket_error", {
+      message: "Student lounge matchmaking is temporarily paused by moderation.",
+    });
+    return;
   }
 
   const crossCollegeRegion: CrossCollegeRegion =
@@ -260,11 +453,12 @@ io.on("connection", async (socket) => {
     .eq("id", profile.id);
 
   emitOnlineCount();
+  socket.emit("runtime_settings", runtimeSettings);
 
   socket.on("join_queue", (payload: JoinQueuePayload) => {
     // Clean up any stale room before queueing
     tearDownAndNotifyPartner(socket, "ended", false);
-    handleQueueJoin(socket, profile, payload);
+    void handleQueueJoin(socket, profile, payload);
   });
 
   socket.on("cancel_queue", () => {
@@ -333,6 +527,12 @@ io.on("connection", async (socket) => {
   // Blind-Vibe mutual video unlock signaling
   socket.on("request_video_unlock", (payload: { roomId?: string }) => {
     if (!payload?.roomId) return;
+    if (!runtimeSettings.video_unlock_enabled) {
+      socket.emit("socket_error", {
+        message: "Video unlock is temporarily paused by moderation.",
+      });
+      return;
+    }
     const result = manager.recordVideoUnlockRequest(
       payload.roomId,
       socket.id,
@@ -541,7 +741,7 @@ io.on("connection", async (socket) => {
   socket.on("skip_match", (payload?: JoinQueuePayload) => {
     tearDownAndNotifyPartner(socket, "skipped", true);
     const fallbackConfig = manager.getLastQueueConfig(profile.id);
-    handleQueueJoin(socket, profile, {
+    void handleQueueJoin(socket, profile, {
       scope: payload?.scope ?? fallbackConfig.scope,
       crossCollegeRegion:
         payload?.crossCollegeRegion ?? fallbackConfig.crossCollegeRegion,

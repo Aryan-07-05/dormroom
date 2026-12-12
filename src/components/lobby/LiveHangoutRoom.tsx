@@ -43,6 +43,7 @@ interface LiveHangoutRoomProps {
   partnerLeftReason: PartnerLeftReason;
   roomFriendState: RoomFriendState;
   incomingFriendshipId: string | null;
+  videoUnlockEnabled: boolean;
   onSendMessage: (text: string) => void;
   onSendFriendRequest: () => void;
   onAcceptFriendRequest: (params: {
@@ -115,6 +116,7 @@ export function LiveHangoutRoom({
   partnerLeftReason,
   roomFriendState,
   incomingFriendshipId,
+  videoUnlockEnabled,
   onSendMessage,
   onSendFriendRequest,
   onAcceptFriendRequest,
@@ -576,20 +578,26 @@ export function LiveHangoutRoom({
             <button
               type="button"
               disabled={
+                !videoUnlockEnabled ||
                 secondsRemaining > 0 ||
                 hasRequestedVideo ||
                 Boolean(partnerLeftReason)
               }
               onClick={requestVideoUnlock}
               className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
-                secondsRemaining > 0
+                !videoUnlockEnabled || secondsRemaining > 0
                   ? "cursor-not-allowed border border-slate-800 bg-canvas text-slate-500"
                   : hasRequestedVideo
                   ? "border border-indigo-500/35 bg-indigo-500/15 text-indigo-200"
                   : "bg-emerald-500 text-slate-950 shadow-glow-emerald hover:bg-emerald-400"
               }`}
             >
-              {secondsRemaining > 0 ? (
+              {!videoUnlockEnabled ? (
+                <>
+                  <Lock className="h-3.5 w-3.5" />
+                  Video Paused by Admin
+                </>
+              ) : secondsRemaining > 0 ? (
                 <>
                   <Lock className="h-3.5 w-3.5" />
                   Unlock Video ({formatCountdown(secondsRemaining)})

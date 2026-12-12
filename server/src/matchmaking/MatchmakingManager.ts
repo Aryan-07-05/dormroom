@@ -250,6 +250,7 @@ export class MatchmakingManager {
     const roomId = `room_${crypto.randomUUID()}`;
     const room: ActiveRoom = {
       roomId,
+      queueType: incoming.scope === "OPEN_LOUNGE" ? "open_lounge" : "student",
       userAId: matchedCandidate.profile.id,
       userBId: incoming.profile.id,
       socketAId: matchedCandidate.socketId,
@@ -352,6 +353,42 @@ export class MatchmakingManager {
       partnerSocketId,
       partnerUserId,
       leavingUserId,
+    };
+  }
+
+  listActiveRooms() {
+    return Array.from(this.activeRooms.values()).map((room) => ({
+      roomId: room.roomId,
+      queueType: room.queueType,
+      userAId: room.userAId,
+      userBId: room.userBId,
+      userAName: `${room.profileA.full_name} (@${room.profileA.username})`,
+      userBName: `${room.profileB.full_name} (@${room.profileB.username})`,
+      videoUnlocked: room.videoUnlocked,
+      createdAt: room.createdAt,
+    }));
+  }
+
+  closeRoomById(roomId: string): {
+    roomId: string;
+    socketAId: string;
+    socketBId: string;
+    userAId: string;
+    userBId: string;
+  } | null {
+    const room = this.activeRooms.get(roomId);
+    if (!room) return null;
+
+    this.activeRooms.delete(roomId);
+    this.socketToRoom.delete(room.socketAId);
+    this.socketToRoom.delete(room.socketBId);
+
+    return {
+      roomId: room.roomId,
+      socketAId: room.socketAId,
+      socketBId: room.socketBId,
+      userAId: room.userAId,
+      userBId: room.userBId,
     };
   }
 }

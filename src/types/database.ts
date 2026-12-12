@@ -1,5 +1,7 @@
 export type AccountType = "STUDENT" | "OPEN_GUEST";
 
+export type UserRole = "USER" | "ADMIN";
+
 export type VibeIntent =
   | "Friends & Hangouts"
   | "Study & Projects"
@@ -15,6 +17,9 @@ export interface Profile {
   full_name: string;
   username: string;
   account_type: AccountType;
+  role?: UserRole;
+  is_banned?: boolean;
+  suspended_until?: string | null;
   university_name: string | null;
   university_domain: string | null;
   city: string;
@@ -27,6 +32,70 @@ export interface Profile {
   is_online?: boolean;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface AppRuntimeSettings {
+  id: number;
+  open_lounge_enabled: boolean;
+  student_lounge_enabled: boolean;
+  video_unlock_enabled: boolean;
+  updated_at?: string;
+}
+
+export type ReportStatus = "OPEN" | "RESOLVED" | "DISMISSED";
+
+export interface AdminReportRecord {
+  id: string;
+  reporter_id: string;
+  reported_id: string;
+  reason: string;
+  status: ReportStatus;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  resolution_note: string | null;
+  created_at: string;
+  reporter?: {
+    id: string;
+    full_name: string;
+    username: string;
+    email: string | null;
+  } | null;
+  reported?: {
+    id: string;
+    full_name: string;
+    username: string;
+    email: string | null;
+    is_banned: boolean;
+    suspended_until: string | null;
+    account_type: AccountType;
+  } | null;
+}
+
+export interface AdminAuditLogRecord {
+  id: string;
+  actor_id: string;
+  action: string;
+  target_id: string | null;
+  reason: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  actor?: {
+    id: string;
+    full_name: string;
+    username: string;
+    email: string | null;
+  } | null;
+}
+
+export interface AdminLiveRoomSummary {
+  roomId: string;
+  queueType: "open_lounge" | "student";
+  userAId: string;
+  userBId: string;
+  userAName: string;
+  userBName: string;
+  videoUnlocked: boolean;
+  createdAt: number;
 }
 
 export type FriendshipStatus = "PENDING" | "ACCEPTED" | "DECLINED";
