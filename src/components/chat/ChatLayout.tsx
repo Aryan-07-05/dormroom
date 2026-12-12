@@ -8,29 +8,29 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import Link from "next/link";
 import {
   ArrowRight,
   Check,
   Copy,
-  FileText,
-  Hash,
+  Globe2,
   Loader2,
+  MessageSquare,
   MessageSquareLock,
-  Paperclip,
-  Pin,
   Plus,
   Search,
   Send,
+  ShieldCheck,
   Smile,
   Users,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import type {
+  AccountType,
   FriendshipRecord,
   GroupChatMessageRecord,
   GroupChatSummary,
   Profile,
+  VaultMessage,
 } from "@/types/database";
 import { DormRoomHeader } from "@/components/layout/DormRoomHeader";
 import {
@@ -46,149 +46,22 @@ interface ChatLayoutProps {
   initialInviteCode?: string | null;
 }
 
-interface ChannelMessage {
+interface RealGroupMember {
   id: string;
-  senderName: string;
-  senderRole: string;
-  initials: string;
-  timestamp: string;
-  text: string;
-  attachment?: {
-    title: string;
-    subtitle: string;
-  };
-  reactions: Array<{ emoji: string; count: number; reacted?: boolean }>;
+  full_name: string;
+  username: string;
+  account_type: AccountType;
+  university_name: string | null;
+  is_verified: boolean;
+  is_online: boolean;
 }
 
-const CHANNELS = [
-  {
-    id: "general-lounge",
-    name: "general-lounge",
-    topic: "Spontaneous campus updates, coffee runs & chill talk",
-  },
-  {
-    id: "cs-101-study",
-    name: "cs-101-study",
-    topic: "Algorithms, lab help & late-night exam prep",
-  },
-  {
-    id: "dorm-music",
-    name: "dorm-music",
-    topic: "Share demos, playlists & jam session times",
-  },
-  {
-    id: "gaming-corner",
-    name: "gaming-corner",
-    topic: "Squad up for late-night lobbies & campus tournaments",
-  },
-  {
-    id: "marketplace",
-    name: "marketplace",
-    topic: "Textbooks, desk lamps, mini-fridges & sublets",
-  },
-] as const;
+type ActiveTarget =
+  | { kind: "group"; id: string }
+  | { kind: "dm"; friendshipId: string }
+  | null;
 
-const INITIAL_MESSAGES: Record<string, ChannelMessage[]> = {
-  "general-lounge": [
-    {
-      id: "m1",
-      senderName: "Maya Lin",
-      senderRole: "Bio Soph",
-      initials: "ML",
-      timestamp: "7:42 PM",
-      text: "Anyone heading to West Hall Trivia at 8? We still need one more person for history/music rounds!",
-      reactions: [
-        { emoji: "🔥", count: 6 },
-        { emoji: "🙋", count: 3 },
-      ],
-    },
-    {
-      id: "m2",
-      senderName: "Leo Vance",
-      senderRole: "Music Lead",
-      initials: "LV",
-      timestamp: "7:45 PM",
-      text: "Just dropped the acoustic setlist for tonight's Dorm Room Jam Session. Feel free to add requests!",
-      attachment: {
-        title: "Dorm_Jam_Setlist_Fall.pdf",
-        subtitle: "Pinned Music Sheet • 420 KB",
-      },
-      reactions: [{ emoji: "🎸", count: 8 }],
-    },
-  ],
-  "cs-101-study": [
-    {
-      id: "cs1",
-      senderName: "Priya Nair",
-      senderRole: "CS TA",
-      initials: "PN",
-      timestamp: "8:05 PM",
-      text: "Uploaded the dynamic programming cheat sheet before Friday's lab quiz.",
-      attachment: {
-        title: "DP_Patterns_Summary.pdf",
-        subtitle: "Study Resource • 1.1 MB",
-      },
-      reactions: [
-        { emoji: "🙏", count: 14 },
-        { emoji: "💻", count: 5 },
-      ],
-    },
-  ],
-  "dorm-music": [
-    {
-      id: "dm1",
-      senderName: "Elena Cruz",
-      senderRole: "Host",
-      initials: "EC",
-      timestamp: "6:50 PM",
-      text: "Open Mic signups are open! Acoustic or synth sets up to 5 mins.",
-      reactions: [{ emoji: "🎤", count: 7 }],
-    },
-  ],
-  "gaming-corner": [
-    {
-      id: "gc1",
-      senderName: "Kai Patel",
-      senderRole: "Mod",
-      initials: "KP",
-      timestamp: "9:10 PM",
-      text: "Need 2 for 5-stack customs in 15 mins — hop into the Late Night Gaming lounge!",
-      reactions: [{ emoji: "🎮", count: 9 }],
-    },
-  ],
-  marketplace: [
-    {
-      id: "mk1",
-      senderName: "Sam Brooks",
-      senderRole: "Junior",
-      initials: "SB",
-      timestamp: "5:20 PM",
-      text: "Selling an unused TI-84 Plus CE + mechanical keyboard keycap set, pickup at North Quad.",
-      reactions: [{ emoji: "👀", count: 4 }],
-    },
-  ],
-};
-
-const ACTIVE_MEMBERS = [
-  { name: "Maya Lin", role: "Host", status: "online" },
-  { name: "Priya Nair", role: "CS Soph", status: "online" },
-  { name: "Leo Vance", role: "Music Lead", status: "online" },
-  { name: "Kai Patel", role: "Mod", status: "online" },
-  { name: "Elena Cruz", role: "Open Mic", status: "idle" },
-] as const;
-
-const PINNED_RESOURCES = [
-  {
-    title: "Midterm Study Room Map",
-    meta: "Updated 2h ago • West Hall",
-  },
-  {
-    title: "Campus Safety & Quiet Hours",
-    meta: "Community Guidelines",
-  },
-] as const;
-
-const QUICK_EMOJIS = ["🔥", "😂", "☕", "🎉", "💻", "🎸"] as const;
+const QUICK_EMOJIS = ["👋", "🔥", "😂", "☕", "🎉", "💻"] as const;
 
 export function ChatLayout({
   profile,
@@ -200,28 +73,24 @@ export function ChatLayout({
   const supabase = useMemo(() => createClient(), []);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
-  const [activeTarget, setActiveTarget] = useState<
-    | { kind: "channel"; id: string }
-    | { kind: "group"; id: string }
-  >(
-    initialGroupId
-      ? { kind: "group", id: initialGroupId }
-      : { kind: "channel", id: "general-lounge" }
+  const [activeTarget, setActiveTarget] = useState<ActiveTarget>(
+    initialGroupId ? { kind: "group", id: initialGroupId } : null
   );
-
-  // Public demo channel messages
-  const [messagesByChannel, setMessagesByChannel] =
-    useState<Record<string, ChannelMessage[]>>(INITIAL_MESSAGES);
 
   // Real Supabase Friend Group Chats state
   const [groupChats, setGroupChats] = useState<GroupChatSummary[]>([]);
   const [groupMessages, setGroupMessages] = useState<GroupChatMessageRecord[]>(
     []
   );
-  const [isLoadingGroupMessages, setIsLoadingGroupMessages] = useState(false);
-  const [isSendingGroupMessage, setIsSendingGroupMessage] = useState(false);
-  const [groupError, setGroupError] = useState<string | null>(null);
+  const [groupMembers, setGroupMembers] = useState<RealGroupMember[]>([]);
+  const [isLoadingMessages, setIsLoadingMessages] = useState(false);
+  const [isSendingMessage, setIsSendingMessage] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [copiedInviteCode, setCopiedInviteCode] = useState(false);
+
+  // Real Direct Messages (Friend Vaults) state
+  const [dmMessages, setDmMessages] = useState<VaultMessage[]>([]);
+  const [dmSignedUrls, setDmSignedUrls] = useState<Record<string, string>>({});
 
   // Modals
   const [isCreateGroupOpen, setIsCreateGroupOpen] = useState(false);
@@ -232,7 +101,6 @@ export function ChatLayout({
   const [draft, setDraft] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  const [attachedNote, setAttachedNote] = useState<string | null>(null);
 
   const acceptedFriends = useMemo(
     () => friendships.filter((f) => f.status === "ACCEPTED"),
@@ -251,7 +119,7 @@ export function ChatLayout({
     });
   }, []);
 
-  // Load user's group chats on mount
+  // Load user's real group chats on mount
   useEffect(() => {
     let active = true;
     async function loadGroups() {
@@ -273,91 +141,167 @@ export function ChatLayout({
   }, []);
 
   const fetchGroupMessages = useCallback(async (groupId: string) => {
-    setGroupError(null);
+    setChatError(null);
     try {
       const res = await fetch(`/api/group-chats/${groupId}/messages`, {
         cache: "no-store",
       });
       const data = (await res.json()) as {
         messages?: GroupChatMessageRecord[];
+        members?: RealGroupMember[];
         error?: string;
       };
       if (!res.ok) {
-        setGroupError(data.error || "Unable to load group chat messages.");
+        setChatError(data.error || "Unable to load group chat messages.");
         return;
       }
       if (Array.isArray(data.messages)) {
         setGroupMessages(data.messages);
       }
+      if (Array.isArray(data.members)) {
+        setGroupMembers(data.members);
+      }
     } catch {
-      setGroupError("Could not reach server for group messages.");
+      setChatError("Could not reach server for group messages.");
     }
   }, []);
 
-  // Load messages + subscribe to Supabase Realtime (+ gentle 8s fallback poll) when viewing a Group Chat
+  const resolveDmMediaUrl = useCallback(
+    async (mediaPath: string) => {
+      if (!mediaPath || mediaPath.startsWith("http")) return;
+      const { data, error } = await supabase.storage
+        .from("friend-vault-media")
+        .createSignedUrl(mediaPath, 3600);
+      if (!error && data?.signedUrl) {
+        setDmSignedUrls((prev) => ({ ...prev, [mediaPath]: data.signedUrl }));
+      }
+    },
+    [supabase]
+  );
+
+  // Load messages + subscribe to Supabase Realtime when viewing a Group Chat OR Friend DM
   useEffect(() => {
-    if (activeTarget.kind !== "group") return;
-    const groupId = activeTarget.id;
+    if (!activeTarget) {
+      setGroupMessages([]);
+      setGroupMembers([]);
+      setDmMessages([]);
+      setChatError(null);
+      return;
+    }
 
+    if (activeTarget.kind === "group") {
+      const groupId = activeTarget.id;
+      let mounted = true;
+      setIsLoadingMessages(true);
+      setDmMessages([]);
+
+      void fetchGroupMessages(groupId).finally(() => {
+        if (mounted) setIsLoadingMessages(false);
+      });
+
+      const channel = supabase
+        .channel(`group_chat_${groupId}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "INSERT",
+            schema: "public",
+            table: "group_chat_messages",
+            filter: `group_id=eq.${groupId}`,
+          },
+          () => {
+            void fetchGroupMessages(groupId);
+          }
+        )
+        .subscribe();
+
+      const pollInterval = window.setInterval(() => {
+        void fetchGroupMessages(groupId);
+      }, 8000);
+
+      return () => {
+        mounted = false;
+        window.clearInterval(pollInterval);
+        void supabase.removeChannel(channel);
+      };
+    }
+
+    // Direct Message (Friend Vault) conversation
+    const friendshipId = activeTarget.friendshipId;
     let mounted = true;
-    setIsLoadingGroupMessages(true);
-    void fetchGroupMessages(groupId).finally(() => {
-      if (mounted) setIsLoadingGroupMessages(false);
-    });
+    setIsLoadingMessages(true);
+    setChatError(null);
+    setGroupMessages([]);
+    setGroupMembers([]);
 
-    const channel = supabase
-      .channel(`group_chat_${groupId}`)
+    async function loadDmMessages() {
+      const { data, error } = await supabase
+        .from("messages")
+        .select("*")
+        .eq("friendship_id", friendshipId)
+        .order("created_at", { ascending: true });
+
+      if (!mounted) return;
+      setIsLoadingMessages(false);
+
+      if (error) {
+        setChatError(error.message);
+        return;
+      }
+
+      const loaded = (data ?? []) as VaultMessage[];
+      setDmMessages(loaded);
+      loaded.forEach((m) => {
+        if (m.media_url) {
+          void resolveDmMediaUrl(m.media_url);
+        }
+      });
+    }
+
+    void loadDmMessages();
+
+    const dmChannel = supabase
+      .channel(`chat_dm_${friendshipId}`)
       .on(
         "postgres_changes",
         {
           event: "INSERT",
           schema: "public",
-          table: "group_chat_messages",
-          filter: `group_id=eq.${groupId}`,
+          table: "messages",
+          filter: `friendship_id=eq.${friendshipId}`,
         },
-        () => {
-          void fetchGroupMessages(groupId);
+        (payload) => {
+          const inserted = payload.new as VaultMessage;
+          setDmMessages((prev) => {
+            if (prev.some((m) => m.id === inserted.id)) return prev;
+            return [...prev, inserted];
+          });
+          if (inserted.media_url) {
+            void resolveDmMediaUrl(inserted.media_url);
+          }
         }
       )
       .subscribe();
 
-    const pollInterval = window.setInterval(() => {
-      void fetchGroupMessages(groupId);
-    }, 8000);
-
     return () => {
       mounted = false;
-      window.clearInterval(pollInterval);
-      void supabase.removeChannel(channel);
+      void supabase.removeChannel(dmChannel);
     };
-  }, [activeTarget, fetchGroupMessages, supabase]);
+  }, [activeTarget, fetchGroupMessages, resolveDmMediaUrl, supabase]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [groupMessages.length, activeTarget]);
-
-  const activeChannel =
-    CHANNELS.find(
-      (c) =>
-        activeTarget.kind === "channel" && c.id === activeTarget.id
-    ) ?? CHANNELS[0];
+  }, [groupMessages.length, dmMessages.length, activeTarget]);
 
   const activeGroup =
-    activeTarget.kind === "group"
+    activeTarget?.kind === "group"
       ? groupChats.find((g) => g.id === activeTarget.id) ?? null
       : null;
 
-  const channelMessages = useMemo(() => {
-    if (activeTarget.kind !== "channel") return [];
-    const list = messagesByChannel[activeTarget.id] ?? [];
-    const q = searchTerm.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter(
-      (m) =>
-        m.text.toLowerCase().includes(q) ||
-        m.senderName.toLowerCase().includes(q)
-    );
-  }, [messagesByChannel, activeTarget, searchTerm]);
+  const activeFriendship =
+    activeTarget?.kind === "dm"
+      ? acceptedFriends.find((f) => f.id === activeTarget.friendshipId) ?? null
+      : null;
 
   const filteredGroupMessages = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -369,16 +313,25 @@ export function ChatLayout({
     );
   }, [groupMessages, searchTerm]);
 
+  const filteredDmMessages = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return dmMessages;
+    return dmMessages.filter((m) =>
+      (m.content ?? "").toLowerCase().includes(q)
+    );
+  }, [dmMessages, searchTerm]);
+
   const handleSendMessage = async (event: FormEvent) => {
     event.preventDefault();
+    if (!activeTarget) return;
     const trimmed = draft.trim();
-    if (!trimmed && !attachedNote) return;
+    if (!trimmed) return;
 
-    if (activeTarget.kind === "group") {
-      if (!trimmed) return;
-      setIsSendingGroupMessage(true);
-      setGroupError(null);
-      try {
+    setIsSendingMessage(true);
+    setChatError(null);
+
+    try {
+      if (activeTarget.kind === "group") {
         const res = await fetch(
           `/api/group-chats/${activeTarget.id}/messages`,
           {
@@ -392,7 +345,7 @@ export function ChatLayout({
           error?: string;
         };
         if (!res.ok || !data.message) {
-          setGroupError(data.error || "Failed to send message.");
+          setChatError(data.error || "Failed to send message.");
           return;
         }
         setGroupMessages((prev) => {
@@ -401,68 +354,37 @@ export function ChatLayout({
         });
         setDraft("");
         setShowEmojiPicker(false);
-      } finally {
-        setIsSendingGroupMessage(false);
+        return;
       }
-      return;
+
+      // Send real Direct Message to Supabase `messages`
+      const { data: inserted, error } = await supabase
+        .from("messages")
+        .insert({
+          friendship_id: activeTarget.friendshipId,
+          sender_id: profile.id,
+          content: trimmed,
+          media_url: null,
+          media_type: null,
+        })
+        .select("*")
+        .single();
+
+      if (error || !inserted) {
+        setChatError(error?.message || "Failed to send message.");
+        return;
+      }
+
+      const record = inserted as VaultMessage;
+      setDmMessages((prev) => {
+        if (prev.some((m) => m.id === record.id)) return prev;
+        return [...prev, record];
+      });
+      setDraft("");
+      setShowEmojiPicker(false);
+    } finally {
+      setIsSendingMessage(false);
     }
-
-    const newMessage: ChannelMessage = {
-      id: `msg-${Date.now()}`,
-      senderName: profile.full_name,
-      senderRole: profile.major_or_stream || "Open Lounge",
-      initials: profile.full_name.slice(0, 2).toUpperCase(),
-      timestamp: new Date().toLocaleTimeString([], {
-        hour: "numeric",
-        minute: "2-digit",
-      }),
-      text: trimmed || "Shared a campus note",
-      attachment: attachedNote
-        ? {
-            title: attachedNote,
-            subtitle: "Shared attachment",
-          }
-        : undefined,
-      reactions: [],
-    };
-
-    setMessagesByChannel((prev) => ({
-      ...prev,
-      [activeTarget.id]: [...(prev[activeTarget.id] ?? []), newMessage],
-    }));
-    setDraft("");
-    setAttachedNote(null);
-    setShowEmojiPicker(false);
-  };
-
-  const toggleReaction = (messageId: string, emoji: string) => {
-    if (activeTarget.kind !== "channel") return;
-    const channelId = activeTarget.id;
-    setMessagesByChannel((prev) => ({
-      ...prev,
-      [channelId]: (prev[channelId] ?? []).map((msg) => {
-        if (msg.id !== messageId) return msg;
-        const existing = msg.reactions.find((r) => r.emoji === emoji);
-        if (!existing) {
-          return {
-            ...msg,
-            reactions: [...msg.reactions, { emoji, count: 1, reacted: true }],
-          };
-        }
-        return {
-          ...msg,
-          reactions: msg.reactions.map((r) =>
-            r.emoji === emoji
-              ? {
-                  ...r,
-                  count: r.reacted ? Math.max(0, r.count - 1) : r.count + 1,
-                  reacted: !r.reacted,
-                }
-              : r
-          ),
-        };
-      }),
-    }));
   };
 
   const handleCopyGroupInvite = async () => {
@@ -477,17 +399,19 @@ export function ChatLayout({
     }
   };
 
+  const hasConversationSelected = Boolean(activeGroup || activeFriendship);
+
   return (
     <div className="bg-campus-grid flex min-h-screen flex-col">
       <DormRoomHeader profile={profile} onlineCount={onlineCount} />
 
       <div className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 gap-4 px-4 py-5 sm:px-6 lg:grid-cols-12">
-        {/* Left Sidebar: Group Chats, Channels & Direct Messages */}
-        <aside className="glass-panel flex flex-col justify-between rounded-3xl border border-white/[0.07] p-4 lg:col-span-3">
-          <div className="space-y-5">
+        {/* Left Sidebar: Real Group Chats & Real Accepted Friends Only */}
+        <aside className="flex flex-col justify-between rounded-3xl border border-white/[0.07] bg-[#131126]/75 p-4 backdrop-blur-xl lg:col-span-3">
+          <div className="space-y-6">
             {/* Joined Friend Group Chats */}
             <div>
-              <div className="mb-2 flex items-center justify-between px-2">
+              <div className="mb-2.5 flex items-center justify-between px-2">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   Group Chats
                 </p>
@@ -496,7 +420,7 @@ export function ChatLayout({
                     type="button"
                     onClick={() => setIsJoinGroupOpen(true)}
                     title="Join with invite code"
-                    className="rounded-lg border border-white/10 bg-white/[0.04] p-1 text-slate-300 hover:border-violet-400/40 hover:text-white"
+                    className="rounded-lg border border-white/[0.08] bg-white/[0.04] p-1 text-slate-300 hover:border-violet-400/40 hover:text-white"
                   >
                     <ArrowRight className="h-3 w-3" />
                   </button>
@@ -512,14 +436,14 @@ export function ChatLayout({
               </div>
 
               {groupChats.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] p-3 text-[11px] text-slate-400">
+                <div className="rounded-2xl border border-dashed border-white/[0.08] bg-white/[0.02] p-3 text-[11px] text-slate-400">
                   No group chats yet. Create one or join via invite code.
                 </div>
               ) : (
                 <div className="space-y-1">
                   {groupChats.map((group) => {
                     const active =
-                      activeTarget.kind === "group" &&
+                      activeTarget?.kind === "group" &&
                       activeTarget.id === group.id;
                     return (
                       <button
@@ -552,424 +476,467 @@ export function ChatLayout({
               )}
             </div>
 
-            {/* Public Channels */}
+            {/* Direct Messages (Strictly ACCEPTED Friendships) */}
             <div>
-              <p className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Text Channels
-              </p>
-              <div className="space-y-1">
-                {CHANNELS.map((ch) => {
-                  const active =
-                    activeTarget.kind === "channel" &&
-                    activeTarget.id === ch.id;
-                  return (
-                    <button
-                      key={ch.id}
-                      type="button"
-                      onClick={() =>
-                        setActiveTarget({ kind: "channel", id: ch.id })
-                      }
-                      className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium transition ${
-                        active
-                          ? "border border-violet-400/35 bg-violet-500/20 text-white"
-                          : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-100"
-                      }`}
-                    >
-                      <Hash
-                        className={`h-3.5 w-3.5 ${
-                          active ? "text-violet-300" : "text-slate-500"
-                        }`}
-                      />
-                      <span>{ch.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Direct Messages */}
-            <div>
-              <div className="mb-2 flex items-center justify-between px-2">
+              <div className="mb-2.5 flex items-center justify-between px-2">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   Direct Messages
                 </p>
-                <Link
-                  href="/lobby"
-                  className="text-[10px] font-semibold text-violet-300 hover:text-white"
-                >
-                  Vaults
-                </Link>
+                {acceptedFriends.length > 0 && (
+                  <span className="text-[10px] text-slate-500">
+                    {acceptedFriends.length}
+                  </span>
+                )}
               </div>
 
               {acceptedFriends.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] p-3 text-[11px] text-slate-400">
-                  Accepted friends from matches appear here for private Friend
-                  Vault DMs.
-                </div>
+                <p className="rounded-2xl border border-dashed border-white/[0.08] bg-white/[0.02] p-3 text-[11px] leading-relaxed text-slate-400">
+                  No friends yet — add someone after a match to chat.
+                </p>
               ) : (
-                <div className="space-y-1.5">
-                  {acceptedFriends.map((friend) => (
-                    <Link
-                      key={friend.id}
-                      href="/lobby"
-                      className="flex items-center justify-between rounded-xl px-2.5 py-2 text-xs text-slate-300 transition hover:bg-white/[0.05] hover:text-white"
-                    >
-                      <span className="flex items-center gap-2 truncate">
-                        <span
-                          className={`h-2 w-2 shrink-0 rounded-full ${
-                            friend.peer.is_online
-                              ? "bg-emerald-400"
-                              : "bg-slate-600"
+                <div className="space-y-1">
+                  {acceptedFriends.map((friend) => {
+                    const active =
+                      activeTarget?.kind === "dm" &&
+                      activeTarget.friendshipId === friend.id;
+                    return (
+                      <button
+                        key={friend.id}
+                        type="button"
+                        onClick={() =>
+                          setActiveTarget({
+                            kind: "dm",
+                            friendshipId: friend.id,
+                          })
+                        }
+                        className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition ${
+                          active
+                            ? "border border-violet-400/35 bg-violet-500/20 text-white"
+                            : "text-slate-300 hover:bg-white/[0.04] hover:text-white"
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            className={`h-2 w-2 shrink-0 rounded-full ${
+                              friend.peer.is_online
+                                ? "bg-emerald-400"
+                                : "bg-slate-600"
+                            }`}
+                          />
+                          <span className="truncate">
+                            {friend.peer.full_name}
+                          </span>
+                        </span>
+                        <MessageSquareLock
+                          className={`h-3 w-3 shrink-0 ${
+                            active ? "text-violet-300" : "text-slate-500"
                           }`}
                         />
-                        <span className="truncate">{friend.peer.full_name}</span>
-                      </span>
-                      <MessageSquareLock className="h-3 w-3 shrink-0 text-indigo-300" />
-                    </Link>
-                  ))}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
           </div>
         </aside>
 
-        {/* Center: Group Chat OR Channel Message Feed + Frosted Input Bar */}
-        <main className="glass-panel-strong flex min-h-[560px] flex-col overflow-hidden rounded-3xl border border-white/[0.07] lg:col-span-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-5 py-3.5">
-            {activeTarget.kind === "group" && activeGroup ? (
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <Users className="h-4 w-4 text-violet-300" />
-                  <h1 className="truncate text-sm font-bold text-white">
-                    {activeGroup.name}
-                  </h1>
-                  <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                    {activeGroup.member_count} members
-                  </span>
-                </div>
-                <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
-                  <span>
-                    Invite code:{" "}
-                    <strong className="font-mono text-slate-200">
-                      {activeGroup.invite_code}
-                    </strong>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyGroupInvite()}
-                    className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold text-violet-200 hover:bg-white/10"
-                  >
-                    {copiedInviteCode ? (
-                      <Check className="h-2.5 w-2.5 text-emerald-400" />
-                    ) : (
-                      <Copy className="h-2.5 w-2.5" />
-                    )}
-                    {copiedInviteCode ? "Copied link" : "Copy Invite"}
-                  </button>
+        {/* Center: Opt-in Conversation View or Centered Empty State */}
+        <main
+          className={`flex min-h-[560px] flex-col overflow-hidden rounded-3xl border border-white/[0.07] bg-[#131126]/80 backdrop-blur-xl ${
+            hasConversationSelected ? "lg:col-span-6" : "lg:col-span-9"
+          }`}
+        >
+          {!hasConversationSelected ? (
+            <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.04] text-violet-300">
+                <MessageSquare className="h-6 w-6" />
+              </div>
+              <h1 className="text-lg font-bold text-white">
+                Select a friend or group chat
+              </h1>
+              <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-400">
+                Messages only open when you pick someone you&apos;re friends
+                with or a group you joined.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Conversation Header */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] px-5 py-3.5">
+                {activeGroup ? (
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Users className="h-4 w-4 text-violet-300" />
+                      <h1 className="truncate text-sm font-bold text-white">
+                        {activeGroup.name}
+                      </h1>
+                      <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                        {activeGroup.member_count} member
+                        {activeGroup.member_count === 1 ? "" : "s"}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
+                      <span>
+                        Invite code:{" "}
+                        <strong className="font-mono text-slate-200">
+                          {activeGroup.invite_code}
+                        </strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyGroupInvite()}
+                        className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold text-violet-200 hover:bg-white/10"
+                      >
+                        {copiedInviteCode ? (
+                          <Check className="h-2.5 w-2.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="h-2.5 w-2.5" />
+                        )}
+                        {copiedInviteCode ? "Copied link" : "Copy Invite"}
+                      </button>
+                    </div>
+                  </div>
+                ) : activeFriendship ? (
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          activeFriendship.peer.is_online
+                            ? "bg-emerald-400"
+                            : "bg-slate-500"
+                        }`}
+                      />
+                      <h1 className="truncate text-sm font-bold text-white">
+                        {activeFriendship.peer.full_name}
+                      </h1>
+                      {activeFriendship.peer.is_verified &&
+                      activeFriendship.peer.account_type !== "OPEN_GUEST" &&
+                      activeFriendship.peer.university_name ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                          <ShieldCheck className="h-3 w-3" />
+                          {activeFriendship.peer.university_name}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-indigo-400/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-200">
+                          <Globe2 className="h-3 w-3" />
+                          Open Lounge
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      @{activeFriendship.peer.username} &middot;{" "}
+                      {activeFriendship.peer.is_online ? "Online" : "Offline"}
+                    </p>
+                  </div>
+                ) : null}
+
+                <div className="relative w-full sm:w-48">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder="Filter chat..."
+                    className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none"
+                  />
                 </div>
               </div>
-            ) : (
-              <div>
-                <div className="flex items-center gap-2">
-                  <Hash className="h-4 w-4 text-violet-300" />
-                  <h1 className="text-sm font-bold text-white">
-                    {activeChannel.name}
-                  </h1>
-                </div>
-                <p className="mt-0.5 text-[11px] text-slate-400">
-                  {activeChannel.topic}
-                </p>
-              </div>
-            )}
 
-            <div className="relative w-full sm:w-48">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Filter chat..."
-                className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          {groupError && activeTarget.kind === "group" && (
-            <div className="mx-5 mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-              {groupError}
-            </div>
-          )}
-
-          <div className="flex-1 space-y-4 overflow-y-auto p-5">
-            {activeTarget.kind === "group" ? (
-              isLoadingGroupMessages ? (
-                <div className="flex h-48 items-center justify-center">
-                  <Loader2 className="h-6 w-6 animate-spin text-violet-400" />
+              {chatError && (
+                <div className="mx-5 mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                  {chatError}
                 </div>
-              ) : filteredGroupMessages.length === 0 ? (
-                <div className="flex h-48 flex-col items-center justify-center text-center">
-                  <Users className="mb-2 h-7 w-7 text-violet-400/70" />
-                  <p className="text-xs font-semibold text-white">
-                    Welcome to {activeGroup?.name ?? "Group Chat"}
-                  </p>
-                  <p className="mt-1 max-w-xs text-[11px] text-slate-400">
-                    Share the invite code above or send the first message below.
-                  </p>
-                </div>
-              ) : (
-                filteredGroupMessages.map((msg) => {
-                  const senderName = msg.sender?.full_name || "DormRoom Member";
-                  const badge =
-                    msg.sender?.is_verified &&
-                    msg.sender?.account_type !== "OPEN_GUEST" &&
-                    msg.sender?.university_name
-                      ? msg.sender.university_name
-                      : "Open Lounge";
-                  return (
-                    <div
-                      key={msg.id}
-                      className="flex items-start gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.03] p-3.5"
-                    >
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500/70 to-violet-500/70 text-xs font-bold text-white">
-                        {senderName.slice(0, 2).toUpperCase()}
-                      </div>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-bold text-white">
-                            {senderName}
-                          </span>
-                          <span className="rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-200">
-                            {badge}
-                          </span>
-                          <span className="text-[10px] text-slate-500">
+              )}
+
+              {/* Message Feed */}
+              <div className="flex-1 space-y-3.5 overflow-y-auto p-5">
+                {isLoadingMessages ? (
+                  <div className="flex h-48 items-center justify-center">
+                    <Loader2 className="h-6 w-6 animate-spin text-violet-400" />
+                  </div>
+                ) : activeTarget?.kind === "group" ? (
+                  filteredGroupMessages.length === 0 ? (
+                    <div className="flex h-48 flex-col items-center justify-center text-center">
+                      <Users className="mb-2 h-7 w-7 text-violet-400/70" />
+                      <p className="text-xs font-semibold text-white">
+                        {activeGroup?.name ?? "Group Chat"}
+                      </p>
+                      <p className="mt-1 max-w-xs text-[11px] text-slate-400">
+                        Say hi to start chatting with this group.
+                      </p>
+                    </div>
+                  ) : (
+                    filteredGroupMessages.map((msg) => {
+                      const senderName =
+                        msg.sender?.full_name || "DormRoom Member";
+                      const badge =
+                        msg.sender?.is_verified &&
+                        msg.sender?.account_type !== "OPEN_GUEST" &&
+                        msg.sender?.university_name
+                          ? msg.sender.university_name
+                          : "Open Lounge";
+                      return (
+                        <div
+                          key={msg.id}
+                          className="flex items-start gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3.5"
+                        >
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500/70 to-violet-500/70 text-xs font-bold text-white">
+                            {senderName.slice(0, 2).toUpperCase()}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-bold text-white">
+                                {senderName}
+                              </span>
+                              <span className="rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-200">
+                                {badge}
+                              </span>
+                              <span className="text-[10px] text-slate-500">
+                                {new Date(msg.created_at).toLocaleTimeString(
+                                  [],
+                                  {
+                                    hour: "numeric",
+                                    minute: "2-digit",
+                                  }
+                                )}
+                              </span>
+                            </div>
+                            <p className="text-xs leading-relaxed text-slate-200">
+                              {msg.body}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )
+                ) : filteredDmMessages.length === 0 ? (
+                  <div className="flex h-48 flex-col items-center justify-center text-center">
+                    <MessageSquareLock className="mb-2 h-7 w-7 text-indigo-400/70" />
+                    <p className="text-xs font-semibold text-white">
+                      {activeFriendship?.peer.full_name}
+                    </p>
+                    <p className="mt-1 max-w-xs text-[11px] text-slate-400">
+                      Say hi to start chatting.
+                    </p>
+                  </div>
+                ) : (
+                  filteredDmMessages.map((msg) => {
+                    const isMe = msg.sender_id === profile.id;
+                    const resolvedUrl = msg.media_url
+                      ? dmSignedUrls[msg.media_url]
+                      : null;
+
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`flex flex-col ${
+                          isMe ? "items-end" : "items-start"
+                        }`}
+                      >
+                        <div
+                          className={`max-w-[78%] space-y-2 rounded-2xl px-4 py-2.5 text-xs leading-relaxed ${
+                            isMe
+                              ? "bg-gradient-to-r from-indigo-500 to-violet-500 text-white"
+                              : "border border-white/[0.08] bg-white/[0.05] text-slate-100"
+                          }`}
+                        >
+                          {resolvedUrl && msg.media_type === "IMAGE" && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={resolvedUrl}
+                              alt="Shared attachment"
+                              className="max-h-56 rounded-xl object-cover"
+                            />
+                          )}
+                          {resolvedUrl && msg.media_type === "VIDEO" && (
+                            <video
+                              src={resolvedUrl}
+                              controls
+                              playsInline
+                              className="max-h-56 rounded-xl"
+                            />
+                          )}
+                          {msg.content && <p>{msg.content}</p>}
+                          <p
+                            className={`text-[10px] ${
+                              isMe ? "text-indigo-100/80" : "text-slate-400"
+                            }`}
+                          >
                             {new Date(msg.created_at).toLocaleTimeString([], {
                               hour: "numeric",
                               minute: "2-digit",
                             })}
-                          </span>
-                        </div>
-                        <p className="text-xs leading-relaxed text-slate-200">
-                          {msg.body}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })
-              )
-            ) : (
-              channelMessages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className="flex items-start gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.03] p-3.5"
-                >
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500/70 to-violet-500/70 text-xs font-bold text-white">
-                    {msg.initials}
-                  </div>
-
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-bold text-white">
-                        {msg.senderName}
-                      </span>
-                      <span className="rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-200">
-                        {msg.senderRole}
-                      </span>
-                      <span className="text-[10px] text-slate-500">
-                        {msg.timestamp}
-                      </span>
-                    </div>
-
-                    <p className="text-xs leading-relaxed text-slate-200">
-                      {msg.text}
-                    </p>
-
-                    {msg.attachment && (
-                      <div className="inline-flex items-center gap-2.5 rounded-xl border border-violet-400/25 bg-violet-500/10 px-3 py-2 text-xs">
-                        <FileText className="h-4 w-4 text-violet-300" />
-                        <div>
-                          <p className="font-semibold text-white">
-                            {msg.attachment.title}
-                          </p>
-                          <p className="text-[10px] text-slate-400">
-                            {msg.attachment.subtitle}
                           </p>
                         </div>
                       </div>
-                    )}
-
-                    {msg.reactions.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {msg.reactions.map((r) => (
-                          <button
-                            key={r.emoji}
-                            type="button"
-                            onClick={() => toggleReaction(msg.id, r.emoji)}
-                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition ${
-                              r.reacted
-                                ? "border-violet-400/50 bg-violet-500/25 text-white"
-                                : "border-white/10 bg-white/[0.04] text-slate-300 hover:border-white/25"
-                            }`}
-                          >
-                            <span>{r.emoji}</span>
-                            <span>{r.count}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))
-            )}
-            <div ref={messagesEndRef} />
-          </div>
-
-          {/* Bottom Frosted Chat Input Bar */}
-          <div className="relative border-t border-white/[0.08] bg-black/30 p-3.5">
-            {showEmojiPicker && (
-              <div className="absolute bottom-16 left-4 flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#16142C]/95 p-2 shadow-2xl backdrop-blur-xl">
-                {QUICK_EMOJIS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => {
-                      setDraft((prev) => `${prev}${emoji}`);
-                      setShowEmojiPicker(false);
-                    }}
-                    className="rounded-lg p-1.5 text-base hover:bg-white/10"
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {attachedNote && activeTarget.kind === "channel" && (
-              <div className="mb-2 inline-flex items-center gap-2 rounded-xl border border-violet-400/30 bg-violet-500/15 px-3 py-1 text-xs text-violet-200">
-                <FileText className="h-3.5 w-3.5" />
-                <span>{attachedNote}</span>
-                <button
-                  type="button"
-                  onClick={() => setAttachedNote(null)}
-                  className="text-slate-300 hover:text-white"
-                >
-                  &times;
-                </button>
-              </div>
-            )}
-
-            <form
-              onSubmit={(e) => void handleSendMessage(e)}
-              className="flex items-center gap-2"
-            >
-              <button
-                type="button"
-                onClick={() => setShowEmojiPicker((prev) => !prev)}
-                className="rounded-xl border border-white/10 bg-white/[0.04] p-2.5 text-slate-300 hover:border-violet-400/40 hover:text-white"
-                title="Insert emoji"
-              >
-                <Smile className="h-4 w-4" />
-              </button>
-
-              {activeTarget.kind === "channel" && (
-                <button
-                  type="button"
-                  onClick={() => setAttachedNote("Lecture_Notes_Snippet.pdf")}
-                  className="rounded-xl border border-white/10 bg-white/[0.04] p-2.5 text-slate-300 hover:border-violet-400/40 hover:text-white"
-                  title="Attach study note"
-                >
-                  <Paperclip className="h-4 w-4" />
-                </button>
-              )}
-
-              <input
-                type="text"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder={
-                  activeTarget.kind === "group" && activeGroup
-                    ? `Message ${activeGroup.name}...`
-                    : `Message #${activeChannel.name}...`
-                }
-                maxLength={1000}
-                className="flex-1 rounded-xl border border-white/10 bg-white/[0.05] px-4 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none"
-              />
-
-              <button
-                type="submit"
-                disabled={
-                  isSendingGroupMessage || (!draft.trim() && !attachedNote)
-                }
-                className="uiverse-glow-btn inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
-              >
-                {isSendingGroupMessage ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Send className="h-3.5 w-3.5" />
+                    );
+                  })
                 )}
-                <span className="hidden sm:inline">Send</span>
-              </button>
-            </form>
-          </div>
+                <div ref={messagesEndRef} />
+              </div>
+
+              {/* Bottom Frosted Chat Input Bar */}
+              <div className="relative border-t border-white/[0.07] bg-black/30 p-3.5">
+                {showEmojiPicker && (
+                  <div className="absolute bottom-16 left-4 flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#16142C]/95 p-2 shadow-2xl backdrop-blur-xl">
+                    {QUICK_EMOJIS.map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => {
+                          setDraft((prev) => `${prev}${emoji}`);
+                          setShowEmojiPicker(false);
+                        }}
+                        className="rounded-lg p-1.5 text-base hover:bg-white/10"
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <form
+                  onSubmit={(e) => void handleSendMessage(e)}
+                  className="flex items-center gap-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setShowEmojiPicker((prev) => !prev)}
+                    className="rounded-xl border border-white/[0.08] bg-white/[0.04] p-2.5 text-slate-300 hover:border-violet-400/40 hover:text-white"
+                    title="Insert emoji"
+                  >
+                    <Smile className="h-4 w-4" />
+                  </button>
+
+                  <input
+                    type="text"
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    placeholder={
+                      activeGroup
+                        ? `Message ${activeGroup.name}...`
+                        : activeFriendship
+                        ? `Message ${activeFriendship.peer.full_name.split(" ")[0]}...`
+                        : "Write a message..."
+                    }
+                    maxLength={1000}
+                    className="flex-1 rounded-xl border border-white/[0.08] bg-white/[0.05] px-4 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none"
+                  />
+
+                  <button
+                    type="submit"
+                    disabled={isSendingMessage || !draft.trim()}
+                    className="uiverse-glow-btn inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+                  >
+                    {isSendingMessage ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5" />
+                    )}
+                    <span className="hidden sm:inline">Send</span>
+                  </button>
+                </form>
+              </div>
+            </>
+          )}
         </main>
 
-        {/* Right Sidebar: Online Members & Pinned Resources */}
-        <aside className="glass-panel flex flex-col gap-5 rounded-3xl border border-white/[0.07] p-4 lg:col-span-3">
-          <div>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
-                <Users className="h-3.5 w-3.5 text-emerald-400" />
-                Online &mdash; {Math.max(142, onlineCount)}
-              </h2>
-            </div>
-
-            <div className="space-y-2">
-              {ACTIVE_MEMBERS.map((member) => (
-                <div
-                  key={member.name}
-                  className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-white/[0.03] px-3 py-2"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className={`h-2 w-2 rounded-full ${
-                        member.status === "online"
-                          ? "bg-emerald-400"
-                          : "bg-amber-400"
-                      }`}
-                    />
-                    <span className="text-xs font-medium text-white">
-                      {member.name}
-                    </span>
+        {/* Right Sidebar: Only Real Selected Group Members OR Selected Friend Status */}
+        {hasConversationSelected && (
+          <aside className="flex flex-col gap-4 rounded-3xl border border-white/[0.07] bg-[#131126]/75 p-4 backdrop-blur-xl lg:col-span-3">
+            {activeGroup ? (
+              <div>
+                <h2 className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  <Users className="h-3.5 w-3.5 text-violet-300" />
+                  Members &mdash; {groupMembers.length || activeGroup.member_count}
+                </h2>
+                {groupMembers.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    Loading real member list...
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {groupMembers.map((member) => (
+                      <div
+                        key={member.id}
+                        className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.03] px-3 py-2"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            className={`h-2 w-2 shrink-0 rounded-full ${
+                              member.is_online
+                                ? "bg-emerald-400"
+                                : "bg-slate-600"
+                            }`}
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-medium text-white">
+                              {member.full_name}
+                            </p>
+                            <p className="truncate text-[10px] text-slate-400">
+                              @{member.username}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                  <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[10px] text-slate-300">
-                    {member.role}
-                  </span>
+                )}
+              </div>
+            ) : activeFriendship ? (
+              <div className="space-y-3">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  Friend Profile
+                </h2>
+                <div className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-4">
+                  <div className="flex items-center gap-3">
+                    <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500/40 to-violet-500/40 text-xs font-bold text-white">
+                      {activeFriendship.peer.full_name.slice(0, 2).toUpperCase()}
+                      <span
+                        className={`absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-[#131126] ${
+                          activeFriendship.peer.is_online
+                            ? "bg-emerald-400"
+                            : "bg-slate-600"
+                        }`}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-white">
+                        {activeFriendship.peer.full_name}
+                      </p>
+                      <p className="truncate text-xs text-slate-400">
+                        @{activeFriendship.peer.username}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-3 space-y-1.5 border-t border-white/[0.07] pt-3 text-xs text-slate-300">
+                    <p>
+                      Status:{" "}
+                      <span
+                        className={
+                          activeFriendship.peer.is_online
+                            ? "font-semibold text-emerald-300"
+                            : "text-slate-400"
+                        }
+                      >
+                        {activeFriendship.peer.is_online ? "Online" : "Offline"}
+                      </span>
+                    </p>
+                    <p>
+                      Network:{" "}
+                      {activeFriendship.peer.is_verified &&
+                      activeFriendship.peer.account_type !== "OPEN_GUEST" &&
+                      activeFriendship.peer.university_name
+                        ? activeFriendship.peer.university_name
+                        : "Open Lounge"}
+                    </p>
+                  </div>
                 </div>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <h2 className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
-              <Pin className="h-3.5 w-3.5 text-violet-300" />
-              Pinned Resources
-            </h2>
-            <div className="space-y-2">
-              {PINNED_RESOURCES.map((res) => (
-                <div
-                  key={res.title}
-                  className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3"
-                >
-                  <p className="text-xs font-semibold text-white">
-                    {res.title}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
-                    {res.meta}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </aside>
+              </div>
+            ) : null}
+          </aside>
+        )}
       </div>
 
       <CreateGroupChatModal

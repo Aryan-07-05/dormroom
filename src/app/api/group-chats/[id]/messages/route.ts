@@ -36,43 +36,54 @@ export async function GET(
     );
   }
 
-  const { data: rows, error } = await auth.db
-    .from("group_chat_messages")
-    .select("id, group_id, sender_id, body, created_at")
-    .eq("group_id", groupId)
-    .order("created_at", { ascending: true })
-    .limit(100);
+  const [{ data: memberRows }, { data: rows, error }] = await Promise.all([
+    auth.db
+      .from("group_chat_members")
+      .select("user_id, role")
+      .eq("group_id", groupId),
+    auth.db
+      .from("group_chat_messages")
+      .select("id, group_id, sender_id, body, created_at")
+      .eq("group_id", groupId)
+      .order("created_at", { ascending: true })
+      .limit(100),
+  ]);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  const senderIds = Array.from(
-    new Set(
-      (rows ?? [])
+  const profileIds = Array.from(
+    new Set([
+      ...(memberRows ?? [])
+        .map((m) => m.user_id as string | null)
+        .filter((id): id is string => Boolean(id)),
+      ...(rows ?? [])
         .map((r) => r.sender_id as string | null)
-        .filter((id): id is string => Boolean(id))
-    )
+        .filter((id): id is string => Boolean(id)),
+    ])
   );
 
-  let senderMap = new Map<
+  let profileMap = new Map<
     string,
-    NonNullable<GroupChatMessageRecord["sender"]>
+    NonNullable<GroupChatMessageRecord["sender"]> & { is_online?: boolean }
   >();
 
-  if (senderIds.length > 0) {
+  if (profileIds.length > 0) {
     const { data: profiles } = await auth.db
       .from("profiles")
       .select(
-        "id, full_name, username, account_type, university_name, is_verified"
+        "id, full_name, username, account_type, university_name, is_verified, is_online"
       )
-      .in("id", senderIds);
+      .in("id", profileIds);
 
     if (profiles) {
-      senderMap = new Map(
+      profileMap = new Map(
         profiles.map((p) => [
           p.id as string,
-          p as NonNullable<GroupChatMessageRecord["sender"]>,
+          p as NonNullable<GroupChatMessageRecord["sender"]> & {
+            is_online?: boolean;
+          },
         ])
       );
     }
@@ -84,10 +95,26 @@ export async function GET(
     sender_id: (row.sender_id as string | null) ?? null,
     body: row.body as string,
     created_at: row.created_at as string,
-    sender: row.sender_id ? senderMap.get(row.sender_id as string) ?? null : null,
+    sender: row.sender_id ? profileMap.get(row.sender_id as string) ?? null : null,
   }));
 
-  return NextResponse.json({ messages });
+  const members = (memberRows ?? [])
+    .map((m) => {
+      const p = profileMap.get(m.user_id as string);
+      if (!p) return null;
+      return {
+        id: p.id,
+        full_name: p.full_name,
+        username: p.username,
+        account_type: p.account_type,
+        university_name: p.university_name,
+        is_verified: p.is_verified,
+        is_online: Boolean(p.is_online),
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+
+  return NextResponse.json({ messages, members });
 }
 
 export async function POST(
