@@ -18,6 +18,7 @@ export default async function ChatPage({
       profile={ctx.profile}
       friendships={ctx.friendships}
       onlineCount={ctx.globalOnlineCount}
+      initialRuntimeSettings={ctx.runtimeSettings}
       initialGroupId={resolvedParams?.group ?? null}
       initialInviteCode={resolvedParams?.invite ?? null}
     />

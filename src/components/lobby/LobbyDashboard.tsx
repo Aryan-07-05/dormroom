@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Building2,
@@ -31,7 +32,6 @@ import type {
   CrossCollegeRegion,
   FriendshipRecord,
   GroupChatSummary,
-  MatchModality,
   MatchScope,
   Profile,
 } from "@/types/database";
@@ -85,7 +85,6 @@ export function LobbyDashboard({
   );
   const [crossCollegeRegion, setCrossCollegeRegion] =
     useState<CrossCollegeRegion>("GLOBAL");
-  const [modality, setModality] = useState<MatchModality>("audio");
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [activeVaultFriendshipId, setActiveVaultFriendshipId] = useState<
     string | null
@@ -229,13 +228,7 @@ export function LobbyDashboard({
   }, []);
 
   useEffect(() => {
-    if (modality === "text") {
-      setIsPreviewCamOn(false);
-    }
-  }, [modality]);
-
-  useEffect(() => {
-    if (queueState === "matched" || !isPreviewCamOn || modality === "text") {
+    if (queueState === "matched" || !isPreviewCamOn) {
       stopPreviewStream();
       return;
     }
@@ -282,7 +275,7 @@ export function LobbyDashboard({
       cancelled = true;
       stopPreviewStream();
     };
-  }, [isPreviewCamOn, modality, queueState, stopPreviewStream]);
+  }, [isPreviewCamOn, queueState, stopPreviewStream]);
 
   // Lobby search timer
   useEffect(() => {
@@ -414,7 +407,7 @@ export function LobbyDashboard({
                 skipMatch(
                   scope,
                   crossCollegeRegion,
-                  activeRoom.modality ?? modality
+                  activeRoom.modality ?? "audio"
                 )
               }
               onEndSession={leaveRoom}
@@ -528,20 +521,14 @@ export function LobbyDashboard({
                   {/* Left: Your Preview Card */}
                   <section className="flex flex-col justify-between rounded-3xl border border-white/[0.07] bg-[#131126]/75 p-5 backdrop-blur-xl lg:col-span-4">
                     <div className="flex items-center gap-2">
-                      <span
-                        className={`h-2 w-2 rounded-full ${
-                          modality === "text"
-                            ? "bg-indigo-400 shadow-[0_0_8px_rgba(99,102,241,0.85)]"
-                            : "bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.85)]"
-                        }`}
-                      />
+                      <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.85)]" />
                       <span className="text-xs font-semibold text-slate-200">
                         Your Preview
                       </span>
                     </div>
 
                     <div className="my-6 flex flex-1 flex-col items-center justify-center text-center">
-                      {isPreviewCamOn && modality === "audio" ? (
+                      {isPreviewCamOn ? (
                         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0B0A16]">
                           <video
                             ref={previewVideoRef}
@@ -560,14 +547,8 @@ export function LobbyDashboard({
                       <p className="mt-4 text-sm font-semibold text-white">
                         {profile.full_name}
                       </p>
-                      <p
-                        className={`mt-1 text-xs font-medium ${
-                          modality === "text"
-                            ? "text-indigo-300"
-                            : "text-emerald-400"
-                        }`}
-                      >
-                        {modality === "text" ? "Text-Only Ready" : "Audio Ready"}
+                      <p className="mt-1 text-xs font-medium text-emerald-400">
+                        Audio Ready
                       </p>
 
                       {previewError && (
@@ -580,22 +561,15 @@ export function LobbyDashboard({
                       <div className="mt-5 flex items-center gap-2">
                         <button
                           type="button"
-                          disabled={modality === "text"}
                           onClick={() => setIsPreviewMicMuted((prev) => !prev)}
-                          title={
-                            modality === "text"
-                              ? "Not needed in Chat Only mode"
-                              : isPreviewMicMuted
-                              ? "Unmute mic"
-                              : "Mute mic"
-                          }
-                          className={`rounded-xl border p-2.5 transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                            isPreviewMicMuted && modality === "audio"
+                          title={isPreviewMicMuted ? "Unmute mic" : "Mute mic"}
+                          className={`rounded-xl border p-2.5 transition ${
+                            isPreviewMicMuted
                               ? "border-amber-400/40 bg-amber-500/20 text-amber-200"
                               : "border-white/[0.08] bg-white/[0.04] text-slate-300 hover:border-white/20 hover:text-white"
                           }`}
                         >
-                          {isPreviewMicMuted || modality === "text" ? (
+                          {isPreviewMicMuted ? (
                             <MicOff className="h-4 w-4" />
                           ) : (
                             <Mic className="h-4 w-4 text-emerald-400" />
@@ -604,22 +578,19 @@ export function LobbyDashboard({
 
                         <button
                           type="button"
-                          disabled={modality === "text"}
                           onClick={() => setIsPreviewCamOn((prev) => !prev)}
                           title={
-                            modality === "text"
-                              ? "Not needed in Chat Only mode"
-                              : isPreviewCamOn
+                            isPreviewCamOn
                               ? "Turn off camera preview"
                               : "Test camera preview"
                           }
-                          className={`rounded-xl border p-2.5 transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                            isPreviewCamOn && modality === "audio"
+                          className={`rounded-xl border p-2.5 transition ${
+                            isPreviewCamOn
                               ? "border-violet-400/45 bg-violet-500/25 text-white"
                               : "border-white/[0.08] bg-white/[0.04] text-slate-300 hover:border-white/20 hover:text-white"
                           }`}
                         >
-                          {isPreviewCamOn && modality === "audio" ? (
+                          {isPreviewCamOn ? (
                             <Video className="h-4 w-4 text-emerald-300" />
                           ) : (
                             <Camera className="h-4 w-4" />
@@ -639,41 +610,12 @@ export function LobbyDashboard({
                   <section className="relative flex flex-col justify-between overflow-hidden rounded-3xl border border-white/[0.07] bg-[#131126]/80 p-6 backdrop-blur-xl lg:col-span-8">
                     <div className="pointer-events-none absolute left-1/2 top-1/3 h-64 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-600/15 blur-3xl" />
 
-                    {/* Card Top Row: Vibe Tag + Mode Toggle + Live Count */}
+                    {/* Card Top Row: Vibe Tag + Live Count */}
                     <div className="relative flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/10 px-3 py-1 text-[11px] font-medium text-violet-200">
                         <Sparkles className="h-3 w-3" />
                         {profile.vibe_intent}
                       </span>
-
-                      <div className="inline-flex rounded-full border border-white/[0.08] bg-[#0B0A16]/85 p-0.5">
-                        <button
-                          type="button"
-                          disabled={queueState === "searching"}
-                          onClick={() => setModality("audio")}
-                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition disabled:opacity-60 ${
-                            modality === "audio"
-                              ? "bg-indigo-500/25 text-white shadow-sm"
-                              : "text-slate-400 hover:text-slate-200"
-                          }`}
-                        >
-                          <Headphones className="h-3 w-3" />
-                          Blind-Vibe Audio
-                        </button>
-                        <button
-                          type="button"
-                          disabled={queueState === "searching"}
-                          onClick={() => setModality("text")}
-                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition disabled:opacity-60 ${
-                            modality === "text"
-                              ? "bg-violet-500/25 text-white shadow-sm"
-                              : "text-slate-400 hover:text-slate-200"
-                          }`}
-                        >
-                          <MessageSquareText className="h-3 w-3" />
-                          Chat Only (No Mic/Cam)
-                        </button>
-                      </div>
 
                       <span className="text-xs font-medium text-emerald-400">
                         {onlineCount.toLocaleString()} Online
@@ -709,8 +651,6 @@ export function LobbyDashboard({
                         <div className="relative flex h-16 w-16 items-center justify-center rounded-full border border-violet-400/45 bg-gradient-to-br from-indigo-500/30 via-violet-600/30 to-[#181533] text-white shadow-glow-violet">
                           {queueState === "searching" ? (
                             <Radio className="h-7 w-7 animate-pulse text-violet-200" />
-                          ) : modality === "text" ? (
-                            <MessageSquareText className="h-7 w-7 text-indigo-200" />
                           ) : (
                             <Headphones className="h-7 w-7 text-violet-200" />
                           )}
@@ -720,21 +660,15 @@ export function LobbyDashboard({
                       <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
                         {queueState === "searching"
                           ? "Waiting in the Lobby"
-                          : modality === "text"
-                          ? "Ready for a Text-Only Match"
                           : "Ready for a Blind-Vibe Match"}
                       </h1>
                       <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-400">
                         {queueState === "searching"
-                          ? `Searching ${scopeSubtitleTarget} (${
-                              modality === "text" ? "Text-Only" : "Audio-First"
-                            })...`
-                          : modality === "text"
-                          ? `Zero camera or mic needed — instant text chat across ${scopeSubtitleTarget}`
+                          ? `Searching ${scopeSubtitleTarget}...`
                           : `Audio-first matching across ${scopeSubtitleTarget}`}
                       </p>
 
-                      <div className="mt-5 w-full max-w-xs">
+                      <div className="mt-5 w-full max-w-xs space-y-2.5">
                         {isSelectedScopeDisabled ? (
                           <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-200">
                             {scope === "OPEN_LOUNGE"
@@ -745,20 +679,12 @@ export function LobbyDashboard({
                           <button
                             type="button"
                             onClick={() =>
-                              joinQueue(scope, crossCollegeRegion, modality)
+                              joinQueue(scope, crossCollegeRegion, "audio")
                             }
                             className="uiverse-glow-btn inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-500 to-violet-500 px-6 py-3 text-sm font-bold text-white"
                           >
-                            {modality === "text" ? (
-                              <MessageSquareText className="h-4 w-4" />
-                            ) : (
-                              <Headphones className="h-4 w-4" />
-                            )}
-                            <span>
-                              {modality === "text"
-                                ? "Start Text-Only Chat"
-                                : "Start Blind-Vibe Audio Chat"}
-                            </span>
+                            <Headphones className="h-4 w-4" />
+                            <span>Start Blind-Vibe Audio Chat</span>
                           </button>
                         ) : (
                           <button
@@ -770,6 +696,14 @@ export function LobbyDashboard({
                             Cancel Search ({formatTimer(lobbySeconds)})
                           </button>
                         )}
+
+                        <Link
+                          href="/chat"
+                          className="inline-flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-400 transition hover:text-violet-300"
+                        >
+                          <MessageSquareText className="h-3.5 w-3.5" />
+                          <span>Prefer typing? Open Text-Only Chat</span>
+                        </Link>
                       </div>
                     </div>
 
@@ -812,37 +746,31 @@ export function LobbyDashboard({
                 <div className="glass-dock flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-white/[0.08] px-3.5 py-2 sm:gap-3">
                   <button
                     type="button"
-                    disabled={modality === "text"}
                     onClick={() => setIsPreviewMicMuted((prev) => !prev)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                      isPreviewMicMuted && modality === "audio"
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                      isPreviewMicMuted
                         ? "bg-amber-500/20 text-amber-200"
                         : "bg-white/[0.05] text-slate-200 hover:bg-white/[0.1]"
                     }`}
                   >
-                    {isPreviewMicMuted || modality === "text" ? (
+                    {isPreviewMicMuted ? (
                       <MicOff className="h-4 w-4" />
                     ) : (
                       <Mic className="h-4 w-4 text-emerald-400" />
                     )}
-                    <span>
-                      {isPreviewMicMuted && modality === "audio"
-                        ? "Muted"
-                        : "Mute"}
-                    </span>
+                    <span>{isPreviewMicMuted ? "Muted" : "Mute"}</span>
                   </button>
 
                   <button
                     type="button"
-                    disabled={modality === "text"}
                     onClick={() => setIsPreviewCamOn((prev) => !prev)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                      isPreviewCamOn && modality === "audio"
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                      isPreviewCamOn
                         ? "bg-violet-500/25 text-white"
                         : "bg-white/[0.05] text-slate-200 hover:bg-white/[0.1]"
                     }`}
                   >
-                    {isPreviewCamOn && modality === "audio" ? (
+                    {isPreviewCamOn ? (
                       <Camera className="h-4 w-4 text-emerald-300" />
                     ) : (
                       <CameraOff className="h-4 w-4" />
